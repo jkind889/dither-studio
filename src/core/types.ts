@@ -41,7 +41,8 @@ export type AlgorithmId =
   | 'atkinson'
   | 'stucki'
   | 'jarvis-judice-ninke'
-  | 'halftone';
+  | 'halftone'
+  | 'voronoi-stipple';
 
 export interface PreprocessOptions {
   /** Pixel downscale factor (1 = native, 2 = 2x2 blocky pixels, etc.) */
@@ -92,6 +93,6 @@ export interface RisoConfig {
 export interface AlgorithmMeta {
   id: AlgorithmId;
   name: string;
-  family: 'ordered' | 'error-diffusion' | 'halftone';
+  family: 'ordered' | 'error-diffusion' | 'halftone' | 'stipple';
   summary: string;
 }

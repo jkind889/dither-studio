@@ -9,6 +9,7 @@ import { runBayerDither } from './bayer';
 import { runBlueNoiseDither } from './blueNoise';
 import { runErrorDiffusion } from './errorDiffusion';
 import { runHalftoneDither } from './halftone';
+import { runStippleDither } from './stipple';
 
 export const ALGORITHMS: AlgorithmMeta[] = [
   {
@@ -65,6 +66,12 @@ export const ALGORITHMS: AlgorithmMeta[] = [
     family: 'halftone',
     summary: 'Rotated circular print dots with tunable screen angle & cell size.',
   },
+  {
+    id: 'voronoi-stipple',
+    name: 'Weighted Voronoi Stippling',
+    family: 'stipple',
+    summary: 'Relaxed ink dots gather in shadows and thin out in highlights.',
+  },
 ];
 
 export function runDither(
@@ -95,6 +102,9 @@ export function runDither(
       break;
     case 'halftone':
       result = runHalftoneDither(source, options);
+      break;
+    case 'voronoi-stipple':
+      result = runStippleDither(source, options);
       break;
     default: {
       const exhaustive: never = options.algorithm;
