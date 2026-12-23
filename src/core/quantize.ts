@@ -18,7 +18,8 @@ function createMulberry32(initialSeed: number): () => number {
 }
 
 function clampColorCount(colorCount: number): number {
-  if (!Number.isFinite(colorCount)) return MIN_COLORS;
+  if (Number.isNaN(colorCount)) return MIN_COLORS;
+  if (!Number.isFinite(colorCount)) return colorCount > 0 ? MAX_COLORS : MIN_COLORS;
   return Math.max(MIN_COLORS, Math.min(MAX_COLORS, Math.round(colorCount)));
 }
 
@@ -45,10 +46,20 @@ export function extractOklabPalette(
   }
 
   const effectiveMaxSamples = Math.max(
-    1,
+    k,
     Math.floor(Number.isFinite(maxSamples) ? maxSamples : DEFAULT_MAX_SAMPLES),
   );
-  const sampleCount = Math.min(totalPixels, effectiveMaxSamples);
+
+  // Collect opaque pixel indices (alpha >= 128) so transparent backgrounds
+  // don't pollute extracted palettes with phantom black. Fall back to all
+  // pixels if the buffer is completely transparent.
+  let opaqueCount = 0;
+  for (let i = 0; i < totalPixels; i++) {
+    if (data[i * 4 + 3]! >= 128) opaqueCount++;
+  }
+  const useOpaqueOnly = opaqueCount > 0 && opaqueCount < totalPixels;
+  const poolSize = useOpaqueOnly ? opaqueCount : totalPixels;
+  const sampleCount = Math.min(poolSize, effectiveMaxSamples);
 
   // Deterministic PRNG seeded by dimensions & requested palette size
   const rand = createMulberry32(
@@ -59,7 +70,36 @@ export function extractOklabPalette(
   const sampleA = new Float32Array(sampleCount);
   const sampleB = new Float32Array(sampleCount);
 
-  if (totalPixels <= sampleCount) {
+  if (useOpaqueOnly) {
+    const opaqueIndices = new Uint32Array(opaqueCount);
+    let cursor = 0;
+    for (let i = 0; i < totalPixels; i++) {
+      if (data[i * 4 + 3]! >= 128) {
+        opaqueIndices[cursor++] = i;
+      }
+    }
+    if (opaqueCount <= sampleCount) {
+      for (let i = 0; i < opaqueCount; i++) {
+        const p = opaqueIndices[i]! * 4;
+        const lab = rgbToOklab({ r: data[p]!, g: data[p + 1]!, b: data[p + 2]! });
+        sampleL[i] = lab.L;
+        sampleA[i] = lab.a;
+        sampleB[i] = lab.b;
+      }
+    } else {
+      for (let i = 0; i < sampleCount; i++) {
+        const start = Math.floor((i * opaqueCount) / sampleCount);
+        const end = Math.floor(((i + 1) * opaqueCount) / sampleCount);
+        const span = Math.max(1, end - start);
+        const pick = Math.min(opaqueCount - 1, start + Math.floor(rand() * span));
+        const p = opaqueIndices[pick]! * 4;
+        const lab = rgbToOklab({ r: data[p]!, g: data[p + 1]!, b: data[p + 2]! });
+        sampleL[i] = lab.L;
+        sampleA[i] = lab.a;
+        sampleB[i] = lab.b;
+      }
+    }
+  } else if (totalPixels <= sampleCount) {
     for (let i = 0; i < totalPixels; i++) {
       const p = i * 4;
       const lab = rgbToOklab({

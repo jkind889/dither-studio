@@ -117,24 +117,33 @@ describe('Riemersma dithering', () => {
     ['binary', BW],
     ['four-color', COLOR],
     ['single-color', [hexToRgb('#ff48b0')]],
-  ])('outputs only opaque %s palette entries', (_name, palette) => {
+  ])('outputs valid %s palette entries and preserves source alpha', (_name, palette) => {
     for (const [w, h] of [[13, 7], [5, 11], [1, 1], [64, 48]] as const) {
       for (const useOklab of [true, false]) {
         for (const strength of [0, 1, 2]) {
           const source = generateSample('rotunda-glow', w, h);
-          source.data[3] = 0; // transparent input still yields opaque output
+          source.data[3] = 0;
+          if (w * h > 1) source.data[7] = 127;
           const options = makeOptions({ palette, useOklab, strength });
           const { buffer, indices } = runRiemersmaDither(source, options);
           expect([buffer.width, buffer.height, indices.length]).toEqual([w, h, w * h]);
           const expected = new Uint8ClampedArray(w * h * 4);
           indices.forEach((idx, i) => {
             const c = palette[idx]!;
-            expected.set([c.r, c.g, c.b, 255], i * 4);
+            expected.set([c.r, c.g, c.b, source.data[i * 4 + 3]!], i * 4);
           });
           expect(buffer.data).toEqual(expected);
         }
       }
     }
+  });
+
+  it('rejects invalid dimensions and out-of-range palettes cleanly', () => {
+    expect(() => generateHilbertOrder(-1, 4)).toThrow(RangeError);
+    expect(() => hilbertIndexToXY(3, 0)).toThrow(RangeError);
+    expect(() => hilbertIndexToXY(4, 16)).toThrow(RangeError);
+    const tiny = makeGray(2, 2, () => 128);
+    expect(() => runRiemersmaDither(tiny, makeOptions({ palette: [] }))).toThrow(RangeError);
   });
 
   it('is deterministic and leaves the source untouched', () => {

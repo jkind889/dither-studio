@@ -68,6 +68,40 @@ export function extractInkCoverage(
 }
 
 /**
+ * Single source of truth for per-pixel Risograph halftone screening shared
+ * between raster preview (`runRisographSeparation`) and vector SVG plates.
+ */
+export function isRisoPixelInked(
+  source: PixelBuffer,
+  layer: RisoInkLayer,
+  x: number,
+  y: number,
+): boolean {
+  const { width, height, data } = source;
+  const sx = Math.max(0, Math.min(width - 1, Math.round(x - layer.offsetX)));
+  const sy = Math.max(0, Math.min(height - 1, Math.round(y - layer.offsetY)));
+  const sp = (sy * width + sx) * 4;
+
+  const coverage = Math.max(
+    0,
+    Math.min(
+      1,
+      extractInkCoverage(data[sp]!, data[sp + 1]!, data[sp + 2]!, layer.channel) *
+        layer.gain,
+    ),
+  );
+
+  const threshold = halftoneSpotThreshold(
+    x,
+    y,
+    Math.max(2, layer.cellSize),
+    layer.angle,
+  );
+
+  return coverage > threshold;
+}
+
+/**
  * Separates an RGB image into spot-color Risograph ink plates, screens each
  * plate at its own angle + misprint offset, and composites with subtractive
  * multiply ink blending on top of paper stock.
@@ -77,7 +111,7 @@ export function runRisographSeparation(
   config: RisoConfig,
 ): { buffer: PixelBuffer; durationMs: number } {
   const t0 = performance.now();
-  const { width, height, data } = source;
+  const { width, height } = source;
   const paper = hexToRgb(config.paperHex);
   const inkRgbs = config.layers.map((l) => hexToRgb(l.hex));
   const out = new Uint8ClampedArray(width * height * 4);
@@ -90,27 +124,7 @@ export function runRisographSeparation(
 
       for (let li = 0; li < config.layers.length; li++) {
         const layer = config.layers[li]!;
-        const sx = Math.max(0, Math.min(width - 1, Math.round(x - layer.offsetX)));
-        const sy = Math.max(0, Math.min(height - 1, Math.round(y - layer.offsetY)));
-        const sp = (sy * width + sx) * 4;
-
-        const coverage = Math.max(
-          0,
-          Math.min(
-            1,
-            extractInkCoverage(data[sp]!, data[sp + 1]!, data[sp + 2]!, layer.channel) *
-              layer.gain,
-          ),
-        );
-
-        const threshold = halftoneSpotThreshold(
-          x,
-          y,
-          Math.max(2, layer.cellSize),
-          layer.angle,
-        );
-
-        if (coverage > threshold) {
+        if (isRisoPixelInked(source, layer, x, y)) {
           const ink = inkRgbs[li]!;
           // Subtractive overprint blend (Risograph inks are semi-translucent)
           accR *= 0.12 + 0.88 * (ink.r / 255);

@@ -54,8 +54,29 @@ function writeHilbertXY(n: number, d: number, out: Int32Array): void {
   out[1] = y;
 }
 
+/** Maximum power-of-2 grid side whose n² fits in IEEE-754 safe integers (2^26 -> n² = 2^52). */
+const MAX_HILBERT_SIDE = 1 << 26;
+/** Maximum linear pixel count representable in Int32Array indices (2^31 - 1). */
+const MAX_INT32_PIXELS = 0x7fffffff;
+
+let cachedOrderWidth = -1;
+let cachedOrderHeight = -1;
+let cachedOrder: Int32Array | null = null;
+
 /** Maps distance `d` (0..n²-1) along the Hilbert curve to a cell of an n×n grid (n a power of 2). */
 export function hilbertIndexToXY(n: number, d: number): { x: number; y: number } {
+  if (
+    !Number.isInteger(n) ||
+    n < 1 ||
+    n > MAX_HILBERT_SIDE ||
+    (n & (n - 1)) !== 0
+  ) {
+    throw new RangeError(`Expected power-of-2 grid side in 1..${MAX_HILBERT_SIDE}`);
+  }
+  const maxD = n * n;
+  if (!Number.isInteger(d) || d < 0 || d >= maxD) {
+    throw new RangeError(`Expected Hilbert distance in 0..${maxD - 1}`);
+  }
   const xy = new Int32Array(2);
   writeHilbertXY(n, d, xy);
   return { x: xy[0]!, y: xy[1]! };
@@ -66,7 +87,19 @@ export function hilbertIndexToXY(n: number, d: number): { x: number; y: number }
  * in Hilbert order over the smallest enclosing power-of-2 square.
  */
 export function generateHilbertOrder(width: number, height: number): Int32Array {
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 0 || height < 0) {
+    throw new RangeError('Expected non-negative integer image dimensions');
+  }
   const total = width * height;
+  if (total === 0) return new Int32Array(0);
+  if (
+    !Number.isSafeInteger(total) ||
+    total > MAX_INT32_PIXELS ||
+    Math.max(width, height) > MAX_HILBERT_SIDE
+  ) {
+    throw new RangeError('Image dimensions exceed safe Hilbert traversal bounds');
+  }
+
   const order = new Int32Array(total);
   let n = 1;
   while (n < Math.max(width, height)) n *= 2;
@@ -98,6 +131,17 @@ export function generateHilbertOrder(width: number, height: number): Int32Array 
   return order;
 }
 
+function getCachedHilbertOrder(width: number, height: number): Int32Array {
+  if (cachedOrder && cachedOrderWidth === width && cachedOrderHeight === height) {
+    return cachedOrder;
+  }
+  const next = generateHilbertOrder(width, height);
+  cachedOrderWidth = width;
+  cachedOrderHeight = height;
+  cachedOrder = next;
+  return next;
+}
+
 function limitError(e: number): number {
   return e > ERROR_LIMIT ? ERROR_LIMIT : e < -ERROR_LIMIT ? -ERROR_LIMIT : e;
 }
@@ -108,10 +152,13 @@ export function runRiemersmaDither(
 ): { buffer: PixelBuffer; indices: Uint8Array } {
   const { width, height, data } = source;
   const { palette, strength, useOklab } = options;
+  if (!palette.length || palette.length > 256) {
+    throw new RangeError('Expected 1 to 256 palette colors');
+  }
   const out = new Uint8ClampedArray(width * height * 4);
   const indices = new Uint8Array(width * height);
   const compiled = compilePalette(palette);
-  const order = generateHilbertOrder(width, height);
+  const order = getCachedHilbertOrder(width, height);
   const weights = createRiemersmaWeights();
 
   // Ring buffers of past errors; `head` is the slot of the newest entry.
@@ -141,7 +188,7 @@ export function runRiemersmaDither(
     out[p] = c.r;
     out[p + 1] = c.g;
     out[p + 2] = c.b;
-    out[p + 3] = 255;
+    out[p + 3] = data[p + 3]!;
 
     head = (head + 1) & mask;
     queueR[head] = limitError((r - c.r) * strength);

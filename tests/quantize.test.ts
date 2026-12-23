@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { hexToRgb, relativeLuminance } from '../src/core/color';
 import { extractOklabPalette } from '../src/core/quantize';
-import { DEFAULT_RISO_CONFIG } from '../src/core/risograph';
+import { DEFAULT_RISO_CONFIG, isRisoPixelInked } from '../src/core/risograph';
 import { exportRisographPlatesToSvg } from '../src/core/risographExport';
 import { generateSample } from '../src/core/samples';
 import type { PixelBuffer } from '../src/core/types';
@@ -113,10 +113,42 @@ describe('OKLab auto-palette extraction (k-means++)', () => {
     expect(extractOklabPalette(sample, 8)).toHaveLength(8);
     expect(extractOklabPalette(sample, 12)).toHaveLength(8);
     expect(extractOklabPalette(sample, 99)).toHaveLength(8);
+    expect(extractOklabPalette(sample, Number.POSITIVE_INFINITY)).toHaveLength(8);
+    expect(extractOklabPalette(sample, Number.NaN)).toHaveLength(2);
 
     const runA = extractOklabPalette(sample, 5, 512);
     const runB = extractOklabPalette(sample, 5, 512);
     expect(runA).toEqual(runB);
+  });
+
+  it('ignores mostly-transparent pixels during extraction', () => {
+    const w = 40;
+    const h = 20;
+    const data = new Uint8ClampedArray(w * h * 4);
+    // 75% transparent black background + red & blue opaque patches
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const p = (y * w + x) * 4;
+        if (x < 5) {
+          data[p] = 220;
+          data[p + 1] = 20;
+          data[p + 2] = 20;
+          data[p + 3] = 255;
+        } else if (x < 10) {
+          data[p] = 20;
+          data[p + 1] = 60;
+          data[p + 2] = 220;
+          data[p + 3] = 255;
+        } else {
+          data[p + 3] = 0;
+        }
+      }
+    }
+    const palette = extractOklabPalette({ width: w, height: h, data }, 2);
+    expect(palette).toHaveLength(2);
+    // Neither extracted color should collapse to #000000
+    expect(palette.some((hex) => maxChannelDelta(hex, '#dc1414') <= 4)).toBe(true);
+    expect(palette.some((hex) => maxChannelDelta(hex, '#143cdc') <= 4)).toBe(true);
   });
 
   it('sorts extracted colors dark -> light by relativeLuminance', () => {
@@ -203,5 +235,55 @@ describe('Risograph per-ink SVG plate exporter', () => {
     expect(cyanPlate.svg).toContain('<path fill="#00838a"');
     expect(magentaPlate.svg).not.toContain('<path ');
     expect(blackPlate.svg).not.toContain('<path ');
+  });
+
+  it('matches per-pixel raster screening and escapes special XML characters', () => {
+    const sample = generateSample('sphere-wedge', 24, 18);
+    const config = {
+      paperHex: '#f6f1e4',
+      layers: [
+        {
+          id: 'plate "A" & <1>',
+          name: 'Ink <A> & "B"',
+          hex: '#00838a',
+          angle: 22,
+          cellSize: 5,
+          offsetX: 2,
+          offsetY: -1,
+          channel: 'cyan' as const,
+          gain: 1.1,
+        },
+      ],
+    };
+    const result = exportRisographPlatesToSvg(sample, config, {
+      scale: 1,
+      includeCropMarks: false,
+      includeRegistrationMarks: false,
+    });
+    const plateSvg = result.plates[0]!.svg;
+    expect(plateSvg).toContain('Ink &lt;A&gt; &amp; &quot;B&quot;');
+    expect(plateSvg).toContain('data-plate-id="plate &quot;A&quot; &amp; &lt;1&gt;"');
+
+    // Reconstruct raster mask from SVG path runs and compare pixel-for-pixel with isRisoPixelInked
+    const dMatch = plateSvg.match(/<path[^>]*\sd="([^"]*)"/);
+    expect(dMatch).not.toBeNull();
+    const svgMask = new Uint8Array(sample.width * sample.height);
+    if (dMatch) {
+      for (const m of dMatch[1]!.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+Z/g)) {
+        const rx = Number(m[1]);
+        const ry = Number(m[2]);
+        const rw = Number(m[3]);
+        for (let x = rx; x < rx + rw; x++) {
+          svgMask[ry * sample.width + x] = 1;
+        }
+      }
+    }
+    const layer = config.layers[0]!;
+    for (let y = 0; y < sample.height; y++) {
+      for (let x = 0; x < sample.width; x++) {
+        const expected = isRisoPixelInked(sample, layer, x, y) ? 1 : 0;
+        expect(svgMask[y * sample.width + x]).toBe(expected);
+      }
+    }
   });
 });

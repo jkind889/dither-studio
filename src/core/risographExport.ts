@@ -1,5 +1,4 @@
-import { halftoneSpotThreshold } from './algorithms/halftone';
-import { extractInkCoverage } from './risograph';
+import { isRisoPixelInked } from './risograph';
 import type { PixelBuffer, RisoConfig, RisoInkLayer } from './types';
 
 export interface RisoSvgExportOptions {
@@ -55,35 +54,14 @@ function buildLayerPathData(
   originY: number,
   scale: number,
 ): string {
-  const { width, height, data } = source;
-  const cellSize = Math.max(2, layer.cellSize);
-  const angle = layer.angle;
-  const offsetX = layer.offsetX;
-  const offsetY = layer.offsetY;
-  const gain = layer.gain;
-  const channel = layer.channel;
-
+  const { width, height } = source;
   const segments: string[] = [];
   const rowMask = new Uint8Array(width);
   const scaleStr = fmt(scale);
 
   for (let y = 0; y < height; y++) {
-    const sy = Math.max(0, Math.min(height - 1, Math.round(y - offsetY)));
-    const srcRow = sy * width;
-
     for (let x = 0; x < width; x++) {
-      const sx = Math.max(0, Math.min(width - 1, Math.round(x - offsetX)));
-      const sp = (srcRow + sx) * 4;
-      const coverage = Math.max(
-        0,
-        Math.min(
-          1,
-          extractInkCoverage(data[sp]!, data[sp + 1]!, data[sp + 2]!, channel) *
-            gain,
-        ),
-      );
-      const threshold = halftoneSpotThreshold(x, y, cellSize, angle);
-      rowMask[x] = coverage > threshold ? 1 : 0;
+      rowMask[x] = isRisoPixelInked(source, layer, x, y) ? 1 : 0;
     }
 
     const ry = fmt(originY + y * scale);
@@ -211,10 +189,14 @@ export function exportRisographPlatesToSvg(
 
   const plates: RisoPlateSvg[] = [];
   const combinedLayerGroups: string[] = [];
+  const usedIds = new Set<string>();
 
-  for (const layer of config.layers) {
+  for (let layerIdx = 0; layerIdx < config.layers.length; layerIdx++) {
+    const layer = config.layers[layerIdx]!;
     const pathData = buildLayerPathData(source, layer, originX, originY, scale);
-    const safeId = sanitizeSvgId(layer.id);
+    const baseSafeId = sanitizeSvgId(layer.id);
+    const safeId = usedIds.has(baseSafeId) ? `${baseSafeId}-${layerIdx + 1}` : baseSafeId;
+    usedIds.add(safeId);
     const escapedId = escapeXml(layer.id);
     const escapedName = escapeXml(layer.name);
     const escapedHex = escapeXml(layer.hex);
@@ -223,7 +205,7 @@ export function exportRisographPlatesToSvg(
     const commonAttrs =
       `id="plate-${safeId}" data-plate-id="${escapedId}" data-plate-name="${escapedName}" ` +
       `data-ink-hex="${escapedHex}" data-angle="${fmt(layer.angle)}" ` +
-      `data-cell-size="${fmt(layer.cellSize)}" data-channel="${escapedChannel}"`;
+      `data-cell-size="${fmt(Math.max(2, layer.cellSize))}" data-channel="${escapedChannel}"`;
 
     const pathLine =
       pathData.length > 0 ? `    <path fill="${escapedHex}" d="${pathData}"/>` : '';

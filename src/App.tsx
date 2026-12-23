@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ALGORITHMS, getAlgorithmMeta, runDither } from './core/algorithms';
-import { BUILTIN_PALETTES, hexToRgb } from './core/color';
+import {
+  computeVoronoiStipples,
+  exportStipplesToSvg,
+  selectStippleInkAndPaper,
+} from './core/algorithms/stipple';
+import { BUILTIN_PALETTES, hexToRgb, relativeLuminance, rgbToHex } from './core/color';
 import {
   exportBufferToPng,
   exportDitherToSvg,
@@ -87,6 +92,7 @@ export function App() {
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isExportingPlatesRef = useRef(false);
 
   const sourceBuffer = useMemo(
     () => customSource?.buffer ?? generateSample(sampleId, 640, 480),
@@ -206,13 +212,27 @@ export function App() {
   };
 
   const handleAutoExtractPalette = () => {
-    setPaletteHexes(extractOklabPalette(prepared, paletteHexes.length));
+    const extracted = extractOklabPalette(prepared, paletteHexes.length);
+    const unique = Array.from(new Set(extracted));
+    if (unique.length === 1) {
+      const only = unique[0]!;
+      const contrast =
+        relativeLuminance(hexToRgb(only)) > 0.5 ? '#111111' : '#f4f2eb';
+      const pair = [only, contrast].sort(
+        (a, b) => relativeLuminance(hexToRgb(a)) - relativeLuminance(hexToRgb(b)),
+      );
+      setPaletteHexes(pair);
+    } else if (unique.length >= 2) {
+      setPaletteHexes(unique);
+    }
+    setPaletteId('custom');
   };
 
   const handleExportSvg = () => {
+    const scale = Math.max(1, preprocess.pixelScale);
     if (mode === 'risograph') {
       const { combinedSvg } = exportRisographPlatesToSvg(prepared, riso, {
-        scale: Math.max(1, preprocess.pixelScale),
+        scale,
       });
       triggerDownload(
         new Blob([combinedSvg], { type: 'image/svg+xml;charset=utf-8' }),
@@ -221,7 +241,23 @@ export function App() {
       return;
     }
     if (!resultA) return;
-    const svg = exportDitherToSvg(resultA, Math.max(1, preprocess.pixelScale));
+    if (algorithmA === 'voronoi-stipple') {
+      const stipples =
+        resultA.stipples ?? computeVoronoiStipples(prepared, { strength });
+      const { ink, paper } = selectStippleInkAndPaper(paletteRgb);
+      const svg = exportStipplesToSvg(
+        stipples,
+        rgbToHex(paletteRgb[ink]!),
+        rgbToHex(paletteRgb[paper]!),
+        scale,
+      );
+      triggerDownload(
+        new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+        'dither-voronoi-stipple.svg',
+      );
+      return;
+    }
+    const svg = exportDitherToSvg(resultA, scale);
     triggerDownload(
       new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
       `dither-${algorithmA}.svg`,
@@ -229,17 +265,26 @@ export function App() {
   };
 
   const handleExportRisoPlates = () => {
+    if (isExportingPlatesRef.current) return;
+    isExportingPlatesRef.current = true;
     const { plates } = exportRisographPlatesToSvg(prepared, riso, {
       scale: Math.max(1, preprocess.pixelScale),
     });
     plates.forEach((plate, idx) => {
+      const safeName = plate.id.replace(/[^a-zA-Z0-9_-]/g, '-') || `plate-${idx + 1}`;
       setTimeout(() => {
         triggerDownload(
           new Blob([plate.svg], { type: 'image/svg+xml;charset=utf-8' }),
-          `dither-riso-plate-${plate.id}.svg`,
+          `dither-riso-plate-${safeName}.svg`,
         );
+        if (idx === plates.length - 1) {
+          isExportingPlatesRef.current = false;
+        }
       }, idx * 120);
     });
+    if (plates.length === 0) {
+      isExportingPlatesRef.current = false;
+    }
   };
 
   const activeDurationMs =
@@ -279,7 +324,9 @@ export function App() {
             title={
               mode === 'risograph'
                 ? 'Export combined multiply-blended Risograph SVG'
-                : 'Export run-length merged crisp vector SVG'
+                : algorithmA === 'voronoi-stipple'
+                  ? 'Export crisp plotter-ready vector <circle> stipple SVG'
+                  : 'Export run-length merged crisp vector SVG'
             }
           >
             Export SVG
@@ -453,6 +500,11 @@ export function App() {
                 value={paletteId}
                 onChange={(e) => selectPresetPalette(e.target.value)}
               >
+                {paletteId === 'custom' ? (
+                  <option value="custom" disabled>
+                    Custom / Extracted
+                  </option>
+                ) : null}
                 {BUILTIN_PALETTES.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -470,6 +522,7 @@ export function App() {
                         const next = [...paletteHexes];
                         next[i] = e.target.value;
                         setPaletteHexes(next);
+                        setPaletteId('custom');
                       }}
                     />
                     {paletteHexes.length > 2 ? (
@@ -477,9 +530,10 @@ export function App() {
                         type="button"
                         className="swatch-remove"
                         aria-label="Remove color"
-                        onClick={() =>
-                          setPaletteHexes(paletteHexes.filter((_, idx) => idx !== i))
-                        }
+                        onClick={() => {
+                          setPaletteHexes(paletteHexes.filter((_, idx) => idx !== i));
+                          setPaletteId('custom');
+                        }}
                       >
                         ×
                       </button>
@@ -490,7 +544,10 @@ export function App() {
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => setPaletteHexes([...paletteHexes, '#ff48b0'])}
+                    onClick={() => {
+                      setPaletteHexes([...paletteHexes, '#ff48b0']);
+                      setPaletteId('custom');
+                    }}
                   >
                     + Ink
                   </button>
@@ -499,6 +556,7 @@ export function App() {
               <button
                 type="button"
                 className="btn"
+                title="Extract perceptual OKLab k-means++ palette from the current image"
                 onClick={handleAutoExtractPalette}
               >
                 Auto Extract (OKLab)
@@ -596,6 +654,7 @@ export function App() {
             <button
               type="button"
               className="btn"
+              title="Download individual per-ink halftone SVG plates with print marks"
               onClick={handleExportRisoPlates}
             >
               Export Plates

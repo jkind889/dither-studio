@@ -4,12 +4,14 @@ import type {
   DitherOptions,
   DitherResult,
   PixelBuffer,
+  StippleResult,
 } from '../types';
 import { runBayerDither } from './bayer';
 import { runBlueNoiseDither } from './blueNoise';
 import { runErrorDiffusion } from './errorDiffusion';
 import { runHalftoneDither } from './halftone';
 import { runRiemersmaDither } from './riemersma';
+import { runStippleDither } from './stipple';
 
 export const ALGORITHMS: AlgorithmMeta[] = [
   {
@@ -72,6 +74,12 @@ export const ALGORITHMS: AlgorithmMeta[] = [
     family: 'halftone',
     summary: 'Rotated circular print dots with tunable screen angle & cell size.',
   },
+  {
+    id: 'voronoi-stipple',
+    name: 'Weighted Voronoi Stippling',
+    family: 'stipple',
+    summary: 'Relaxed ink dots gather in shadows and thin out in highlights.',
+  },
 ];
 
 export function runDither(
@@ -79,7 +87,7 @@ export function runDither(
   options: DitherOptions,
 ): DitherResult {
   const t0 = performance.now();
-  let result: { buffer: PixelBuffer; indices: Uint8Array };
+  let result: { buffer: PixelBuffer; indices: Uint8Array; stipples?: StippleResult };
 
   switch (options.algorithm) {
     case 'bayer-2':
@@ -106,6 +114,9 @@ export function runDither(
     case 'halftone':
       result = runHalftoneDither(source, options);
       break;
+    case 'voronoi-stipple':
+      result = runStippleDither(source, options);
+      break;
     default: {
       const exhaustive: never = options.algorithm;
       throw new Error(`Unknown algorithm: ${String(exhaustive)}`);
@@ -117,6 +128,7 @@ export function runDither(
     indices: result.indices,
     palette: options.palette,
     durationMs: performance.now() - t0,
+    ...(result.stipples ? { stipples: result.stipples } : {}),
   };
 }
 

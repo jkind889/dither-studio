@@ -24,12 +24,26 @@ export interface PixelBuffer {
   data: Uint8ClampedArray;
 }
 
+export interface StipplePoint {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export interface StippleResult {
+  width: number;
+  height: number;
+  points: StipplePoint[];
+}
+
 export interface DitherResult {
   buffer: PixelBuffer;
   /** Palette index per pixel (width * height), useful for SVG/indexed export */
   indices: Uint8Array;
   palette: RGB[];
   durationMs: number;
+  /** Vector stipple circles populated when algorithm is 'voronoi-stipple' */
+  stipples?: StippleResult;
 }
 
 export type AlgorithmId =
@@ -42,7 +56,8 @@ export type AlgorithmId =
   | 'stucki'
   | 'jarvis-judice-ninke'
   | 'riemersma'
-  | 'halftone';
+  | 'halftone'
+  | 'voronoi-stipple';
 
 export interface PreprocessOptions {
   /** Pixel downscale factor (1 = native, 2 = 2x2 blocky pixels, etc.) */
@@ -93,6 +108,6 @@ export interface RisoConfig {
 export interface AlgorithmMeta {
   id: AlgorithmId;
   name: string;
-  family: 'ordered' | 'error-diffusion' | 'halftone';
+  family: 'ordered' | 'error-diffusion' | 'halftone' | 'stipple';
   summary: string;
 }
