@@ -41,6 +41,7 @@ export type AlgorithmId =
   | 'atkinson'
   | 'stucki'
   | 'jarvis-judice-ninke'
+  | 'riemersma'
   | 'halftone';
 
 export interface PreprocessOptions {
