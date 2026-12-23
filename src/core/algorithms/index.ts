@@ -9,6 +9,7 @@ import { runBayerDither } from './bayer';
 import { runBlueNoiseDither } from './blueNoise';
 import { runErrorDiffusion } from './errorDiffusion';
 import { runHalftoneDither } from './halftone';
+import { runRiemersmaDither } from './riemersma';
 
 export const ALGORITHMS: AlgorithmMeta[] = [
   {
@@ -34,6 +35,12 @@ export const ALGORITHMS: AlgorithmMeta[] = [
     name: 'Jarvis-Judice-Ninke',
     family: 'error-diffusion',
     summary: 'Wide 48-divisor print diffusion ideal for dense poster textures.',
+  },
+  {
+    id: 'riemersma',
+    name: 'Riemersma (Hilbert Curve)',
+    family: 'error-diffusion',
+    summary: 'Error carried along a space-filling curve — organic grain, no scanline worms.',
   },
   {
     id: 'blue-noise',
@@ -92,6 +99,9 @@ export function runDither(
     case 'stucki':
     case 'jarvis-judice-ninke':
       result = runErrorDiffusion(source, options.algorithm, options);
+      break;
+    case 'riemersma':
+      result = runRiemersmaDither(source, options);
       break;
     case 'halftone':
       result = runHalftoneDither(source, options);
