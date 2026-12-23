@@ -7,7 +7,9 @@ import {
   triggerDownload,
 } from './core/exporters';
 import { preprocessBuffer } from './core/preprocess';
+import { extractOklabPalette } from './core/quantize';
 import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
+import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
 import type {
   AlgorithmId,
@@ -203,13 +205,41 @@ export function App() {
     );
   };
 
+  const handleAutoExtractPalette = () => {
+    setPaletteHexes(extractOklabPalette(prepared, paletteHexes.length));
+  };
+
   const handleExportSvg = () => {
+    if (mode === 'risograph') {
+      const { combinedSvg } = exportRisographPlatesToSvg(prepared, riso, {
+        scale: Math.max(1, preprocess.pixelScale),
+      });
+      triggerDownload(
+        new Blob([combinedSvg], { type: 'image/svg+xml;charset=utf-8' }),
+        'dither-riso-combined.svg',
+      );
+      return;
+    }
     if (!resultA) return;
     const svg = exportDitherToSvg(resultA, Math.max(1, preprocess.pixelScale));
     triggerDownload(
       new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
       `dither-${algorithmA}.svg`,
     );
+  };
+
+  const handleExportRisoPlates = () => {
+    const { plates } = exportRisographPlatesToSvg(prepared, riso, {
+      scale: Math.max(1, preprocess.pixelScale),
+    });
+    plates.forEach((plate, idx) => {
+      setTimeout(() => {
+        triggerDownload(
+          new Blob([plate.svg], { type: 'image/svg+xml;charset=utf-8' }),
+          `dither-riso-plate-${plate.id}.svg`,
+        );
+      }, idx * 120);
+    });
   };
 
   const activeDurationMs =
@@ -245,11 +275,10 @@ export function App() {
           <button
             type="button"
             className="btn primary"
-            disabled={mode === 'risograph'}
             onClick={handleExportSvg}
             title={
               mode === 'risograph'
-                ? 'SVG export is available in Single and Compare modes'
+                ? 'Export combined multiply-blended Risograph SVG'
                 : 'Export run-length merged crisp vector SVG'
             }
           >
@@ -467,6 +496,13 @@ export function App() {
                   </button>
                 ) : null}
               </div>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleAutoExtractPalette}
+              >
+                Auto Extract (OKLab)
+              </button>
             </section>
           </>
         ) : (
@@ -556,6 +592,14 @@ export function App() {
                 </div>
               </div>
             ))}
+
+            <button
+              type="button"
+              className="btn"
+              onClick={handleExportRisoPlates}
+            >
+              Export Plates
+            </button>
           </section>
         )}
 
