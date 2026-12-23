@@ -41,7 +41,7 @@ export const DEFAULT_RISO_CONFIG: RisoConfig = {
   ],
 };
 
-function extractInkCoverage(
+export function extractInkCoverage(
   r: number,
   g: number,
   b: number,
