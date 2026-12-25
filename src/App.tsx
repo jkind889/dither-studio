@@ -27,6 +27,13 @@ import { PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
 
+const SERPENTINE_ALGORITHMS = new Set<AlgorithmId>([
+  'atkinson',
+  'floyd-steinberg',
+  'stucki',
+  'jarvis-judice-ninke',
+]);
+
 function loadImageFile(file: File): Promise<PixelBuffer> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -481,14 +488,17 @@ export function App() {
                 <span>Perceptual OKLab matching</span>
               </label>
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={serpentine}
-                  onChange={(e) => setSerpentine(e.target.checked)}
-                />
-                <span>Serpentine scan (error diffusion)</span>
-              </label>
+              {(SERPENTINE_ALGORITHMS.has(algorithmA) ||
+                (mode === 'compare' && SERPENTINE_ALGORITHMS.has(algorithmB))) && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={serpentine}
+                    onChange={(e) => setSerpentine(e.target.checked)}
+                  />
+                  <span>Serpentine scan (error diffusion)</span>
+                </label>
+              )}
             </section>
 
             <section className="section">
