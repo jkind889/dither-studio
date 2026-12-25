@@ -3,9 +3,11 @@ import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const PACKAGED_WEB = path.join(import.meta.dirname, 'web');
+const PACKAGED_WEB = path.resolve(import.meta.dirname, 'web');
 const DEV_DIST_WEB = path.resolve(import.meta.dirname, '..', 'dist');
-const WEB_ROOT = app.isPackaged || existsSync(PACKAGED_WEB) ? PACKAGED_WEB : DEV_DIST_WEB;
+const WEB_ROOT = path.resolve(
+  app.isPackaged || existsSync(PACKAGED_WEB) ? PACKAGED_WEB : DEV_DIST_WEB,
+);
 
 const START_URL =
   (!app.isPackaged && process.env.STUDIO_DEV_URL) || 'app://studio/index.html';
