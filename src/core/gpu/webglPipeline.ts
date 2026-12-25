@@ -185,7 +185,7 @@ function createResources(gl: WebGL2RenderingContext): Resources {
 export class WebGLDitherPipeline {
   private readonly canvas: HTMLCanvasElement;
   private readonly gl: WebGL2RenderingContext;
-  private readonly maxTextureSize: number;
+  private maxTextureSize: number;
   private readonly palette = createPaletteUniforms();
   private readonly riso = createRisoUniforms();
   /** Null while the context is lost and after dispose() */
@@ -322,6 +322,7 @@ export class WebGLDitherPipeline {
   private readonly handleContextRestored = (): void => {
     try {
       this.resources = createResources(this.gl);
+      this.maxTextureSize = this.gl.getParameter(this.gl.MAX_TEXTURE_SIZE) as number;
     } catch {
       this.resources = null; // Renders keep returning false, so callers stay on the CPU.
     }
@@ -338,6 +339,8 @@ export class WebGLDitherPipeline {
     const width = Math.floor(outputWidth);
     const height = Math.floor(outputHeight);
     if (!this.fitsTexture(width, height) || !this.uploadSource(source, res)) return null;
+    // Guard against extreme per-fragment box-filter loops (> 16x downscale per axis).
+    if (res.sourceWidth / width > 16 || res.sourceHeight / height > 16) return null;
 
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
@@ -368,22 +371,34 @@ export class WebGLDitherPipeline {
       height = source.height;
     }
     if (!this.fitsTexture(width, height)) return false;
+    if ('data' in source && source.data.length < width * height * 4) return false;
 
     gl.activeTexture(gl.TEXTURE0 + SOURCE_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, res.sourceTexture);
-    if (res.sourceWidth !== width || res.sourceHeight !== height) {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      res.sourceWidth = width;
-      res.sourceHeight = height;
+    try {
+      if (res.sourceWidth !== width || res.sourceHeight !== height) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        if (gl.getError() !== gl.NO_ERROR) {
+          res.sourceWidth = 0;
+          res.sourceHeight = 0;
+          return false;
+        }
+        res.sourceWidth = width;
+        res.sourceHeight = height;
+      }
+      // Rows go up in top-down order; the vertex shader's flipped V accounts for it.
+      if ('data' in source) {
+        const { data } = source;
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      } else {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      }
+      return true;
+    } catch {
+      res.sourceWidth = 0;
+      res.sourceHeight = 0;
+      return false;
     }
-    // Rows go up in top-down order; the vertex shader's flipped V accounts for it.
-    if ('data' in source) {
-      const { data } = source;
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    }
-    return true;
   }
 
   private setPreprocessUniforms(

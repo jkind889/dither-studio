@@ -153,12 +153,17 @@ export function encodeIndexedGif(
   }
 
   const table = new Int32Array(8192);
+  let remainderCs = 0;
   for (const { indices, delayMs } of frames) {
     out.byte(0x21);
     out.byte(0xf9);
     out.byte(4);
     out.byte(0);
-    out.word(Math.min(65535, Math.max(2, Math.round(delayMs / 10))));
+    const exactCs = delayMs / 10 + remainderCs;
+    const roundedCs = Math.round(exactCs);
+    const clampedCs = Math.min(65535, Math.max(2, roundedCs));
+    remainderCs = roundedCs === clampedCs ? exactCs - clampedCs : 0;
+    out.word(clampedCs);
     out.word(0); // transparent index (unused) and terminator
     out.byte(0x2c);
     out.word(0);
@@ -233,7 +238,16 @@ function sharedPalette(frames: GifFrameRgba[], limit: number): RGB[] {
     if (!box.score) break;
     const { points, axis } = box;
     points.sort((a, b) => a[axis] - b[axis]);
-    const right = points.splice(Math.floor(points.length / 2));
+    // Split by midpoint value (not sample count) so sparse ink is never averaged into paper.
+    const lowVal = points[0]![axis];
+    const highVal = points[points.length - 1]![axis];
+    const midVal = (lowVal + highVal) * 0.5;
+    let split = points.findIndex(p => p[axis] > midVal);
+    if (split <= 0 || split >= points.length) {
+      split = points.findIndex(p => p[axis] > lowVal);
+    }
+    if (split <= 0 || split >= points.length) break;
+    const right = points.splice(split);
     boxes[boxes.indexOf(box)] = colorBox(points);
     boxes.push(colorBox(right));
   }
@@ -255,12 +269,14 @@ export function encodeRgbaGif(
   if (!frames.length) throw new RangeError('GIF requires at least one frame');
   const { width, height } = frames[0]!.buffer;
   checkDimensions(width, height);
-  for (const { buffer } of frames) {
+  for (const { buffer, delayMs } of frames) {
     if (buffer.width !== width || buffer.height !== height || buffer.data.length !== width * height * 4) {
       throw new RangeError('Inconsistent GIF frame dimensions or RGBA length');
     }
+    if (!Number.isFinite(delayMs)) throw new RangeError('Invalid GIF delay');
   }
-  const limit = Math.max(2, Math.min(256, Math.round(maxColors) || 2));
+  const safeMax = Number.isFinite(maxColors) ? Math.round(maxColors) : 32;
+  const limit = Math.max(2, Math.min(256, safeMax));
   const palette = sharedPalette(frames, limit);
   const compiled = compilePalette(palette);
   const cache = new Map<number, number>();

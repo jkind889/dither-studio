@@ -61,7 +61,8 @@ export function supportsGpuAlgorithm(algorithm: AlgorithmId): algorithm is GpuAl
       return false;
     default: {
       const exhaustive: never = algorithm;
-      return exhaustive;
+      void exhaustive;
+      return false;
     }
   }
 }
@@ -252,6 +253,7 @@ int orderedIndex(ivec2 px, vec3 rgb255) {
 
 int halftoneIndex(ivec2 px, vec3 rgb255) {
   float lum = dot(rgb255, LUMA) / 255.0;
+  if (lum >= 1.0) return max(0, uPaletteCount - 1);
   float threshold = halftoneSpotThreshold(vec2(px), max(2.0, uHalftoneCellSize), uHalftoneAngle);
   int levels = max(1, uPaletteCount - 1);
   float scaled = lum * float(levels);
@@ -641,12 +643,16 @@ export function referenceDitherPixel(
     const rad = (options.halftoneAngle * Math.PI) / 180;
     const cell = Math.max(2, options.halftoneCellSize);
     const lum = (0.2126 * src[0] + 0.7152 * src[1] + 0.0722 * src[2]) / 255;
-    const threshold = referenceSpotThreshold(px, py, cell, Math.cos(rad), Math.sin(rad));
-    const levels = Math.max(1, palette.count - 1);
-    const scaled = lum * levels;
-    const base = Math.min(levels - 1, Math.floor(scaled));
-    const pick = scaled - base > 1 - threshold * options.strength ? base + 1 : base;
-    index = Math.min(pick, palette.count - 1);
+    if (lum >= 1) {
+      index = Math.max(0, palette.count - 1);
+    } else {
+      const threshold = referenceSpotThreshold(px, py, cell, Math.cos(rad), Math.sin(rad));
+      const levels = Math.max(1, palette.count - 1);
+      const scaled = lum * levels;
+      const base = Math.min(levels - 1, Math.floor(scaled));
+      const pick = scaled - base > 1 - threshold * options.strength ? base + 1 : base;
+      index = Math.min(pick, palette.count - 1);
+    }
   }
   return [
     palette.rgb[index * 3]!,

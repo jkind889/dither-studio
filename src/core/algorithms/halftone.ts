@@ -48,7 +48,8 @@ export function runHalftoneDither(
 
   const cellSize = Math.max(2, options.halftoneCellSize);
   const angle = options.halftoneAngle;
-  const levels = Math.max(1, sorted.length - 1);
+  const lightest = sorted.length - 1;
+  const levels = Math.max(1, lightest);
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -58,16 +59,21 @@ export function runHalftoneDither(
         (0.2126 * data[p]! + 0.7152 * data[p + 1]! + 0.0722 * data[p + 2]!) /
         255;
 
-      const threshold = halftoneSpotThreshold(x, y, cellSize, angle);
-      const scaled = lum * levels;
-      const base = Math.min(levels - 1, Math.floor(scaled));
-      const frac = scaled - base;
+      let pick: number;
+      if (lum >= 1) {
+        pick = lightest;
+      } else {
+        const threshold = halftoneSpotThreshold(x, y, cellSize, angle);
+        const scaled = lum * levels;
+        const base = Math.min(levels - 1, Math.floor(scaled));
+        const frac = scaled - base;
 
-      // Invert threshold so darker areas produce larger ink dots
-      const pick =
-        frac > 1 - threshold * options.strength
-          ? Math.min(levels, base + 1)
-          : base;
+        // Invert threshold so darker areas produce larger ink dots
+        pick =
+          frac > 1 - threshold * options.strength
+            ? Math.min(lightest, base + 1)
+            : base;
+      }
 
       const chosen = sorted[pick]!;
       indices[i] = chosen.originalIndex;

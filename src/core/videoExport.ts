@@ -15,6 +15,7 @@ export function isWebMRecordingSupported(): boolean {
 interface Recording {
   recorder: MediaRecorder;
   result: Promise<Blob>;
+  settled: boolean;
   finish: (error?: unknown) => void;
 }
 
@@ -22,11 +23,15 @@ export class CanvasVideoRecorder {
   private session?: Recording;
 
   get isRecording(): boolean {
-    return this.session?.recorder.state === 'recording';
+    return this.session !== undefined
+      && !this.session.settled
+      && this.session.recorder.state === 'recording';
   }
 
   start(canvas: HTMLCanvasElement, options: { fps?: number; videoBitsPerSecond?: number } = {}): void {
-    if (this.session) throw new Error('Previous recording has not finished');
+    if (this.session && !this.session.settled) {
+      throw new Error('Previous recording has not finished');
+    }
     const mimeType = selectBestVideoMimeType();
     if (!mimeType || typeof canvas.captureStream !== 'function') {
       throw new Error('WebM canvas recording is unavailable');
@@ -35,26 +40,52 @@ export class CanvasVideoRecorder {
     const stream = canvas.captureStream(options.fps ?? 30);
     const release = () => stream.getTracks().forEach(track => track.stop());
     try {
-      const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: options.videoBitsPerSecond });
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: options.videoBitsPerSecond,
+      });
       const chunks: Blob[] = [];
+      let pendingError: unknown;
       let finish!: Recording['finish'];
+      let sessionRef!: Recording;
+
       const result = new Promise<Blob>((resolve, reject) => {
         finish = error => {
+          if (sessionRef.settled) return;
+          sessionRef.settled = true;
           recorder.ondataavailable = recorder.onstop = recorder.onerror = null;
           release();
-          if (this.session?.recorder === recorder) this.session = undefined;
-          if (error) reject(error);
-          else resolve(new Blob(chunks, { type: recorder.mimeType || mimeType }));
+          const finalError = error ?? pendingError;
+          if (finalError !== undefined) {
+            reject(finalError);
+            return;
+          }
+          const blob = new Blob(chunks, { type: recorder.mimeType || mimeType });
+          if (blob.size === 0) {
+            reject(new Error('No frames were captured'));
+            return;
+          }
+          resolve(blob);
         };
       });
-      // A device error or cancellation may occur before anyone awaits stop().
+
+      // Prevent unhandled rejections if the recorder stops or fails before stop() is called.
       void result.catch(() => {});
+
       recorder.ondataavailable = event => {
-        if (event.data.size) chunks.push(event.data);
+        if (event.data.size > 0) chunks.push(event.data);
       };
-      recorder.onerror = event => finish('error' in event ? event.error : new Error('WebM recording failed'));
+      recorder.onerror = event => {
+        const err = ('error' in event && event.error) ? event.error : new Error('WebM recording failed');
+        pendingError = err;
+        if (recorder.state === 'inactive') {
+          finish(err);
+        }
+      };
       recorder.onstop = () => finish();
-      this.session = { recorder, finish, result };
+
+      sessionRef = { recorder, finish, result, settled: false };
+      this.session = sessionRef;
       recorder.start();
     } catch (error) {
       this.session = undefined;
@@ -67,18 +98,27 @@ export class CanvasVideoRecorder {
     const session = this.session;
     if (!session) throw new Error('No active recording');
     try {
-      if (session.recorder.state !== 'inactive') session.recorder.stop();
+      if (!session.settled && session.recorder.state !== 'inactive') {
+        session.recorder.stop();
+      }
     } catch (error) {
       session.finish(error);
     }
-    return session.result;
+    try {
+      return await session.result;
+    } finally {
+      if (this.session === session) this.session = undefined;
+    }
   }
 
   cancel(): void {
     const session = this.session;
     if (!session) return;
+    this.session = undefined;
     try {
-      if (session.recorder.state !== 'inactive') session.recorder.stop();
+      if (!session.settled && session.recorder.state !== 'inactive') {
+        session.recorder.stop();
+      }
     } finally {
       session.finish(new DOMException('Recording cancelled', 'AbortError'));
     }

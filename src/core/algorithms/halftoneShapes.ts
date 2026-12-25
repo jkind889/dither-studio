@@ -131,17 +131,22 @@ export function runShapedHalftoneDither(
         (0.2126 * data[p]! + 0.7152 * data[p + 1]! + 0.0722 * data[p + 2]!) /
         255;
 
-      const threshold = evaluateHalftoneSpot(x, y, cellSize, angle, shape);
-      const scaled = lum * levels;
-      const base = Math.min(levels - 1, Math.floor(scaled));
-      const frac = scaled - base;
+      let pick: number;
+      if (lum >= 1) {
+        pick = lightest;
+      } else {
+        const threshold = evaluateHalftoneSpot(x, y, cellSize, angle, shape);
+        const scaled = lum * levels;
+        const base = Math.min(levels - 1, Math.floor(scaled));
+        const frac = scaled - base;
 
-      // Invert threshold so darker areas produce larger ink marks.
-      // Clamping to `lightest` keeps single-color palettes in range.
-      const pick =
-        frac > 1 - threshold * options.strength
-          ? Math.min(lightest, base + 1)
-          : base;
+        // Invert threshold so darker areas produce larger ink marks.
+        // Clamping to `lightest` keeps single-color palettes in range.
+        pick =
+          frac > 1 - threshold * options.strength
+            ? Math.min(lightest, base + 1)
+            : base;
+      }
 
       const chosen = sorted[pick]!;
       indices[i] = chosen.originalIndex;
