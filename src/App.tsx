@@ -34,6 +34,11 @@ const SERPENTINE_ALGORITHMS = new Set<AlgorithmId>([
   'jarvis-judice-ninke',
 ]);
 
+const LUMINANCE_ONLY_ALGORITHMS = new Set<AlgorithmId>([
+  'halftone',
+  'voronoi-stipple',
+]);
+
 function loadImageFile(file: File): Promise<PixelBuffer> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
@@ -479,14 +484,17 @@ export function App() {
                 </>
               )}
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={useOklab}
-                  onChange={(e) => setUseOklab(e.target.checked)}
-                />
-                <span>Perceptual OKLab matching</span>
-              </label>
+              {(!LUMINANCE_ONLY_ALGORITHMS.has(algorithmA) ||
+                (mode === 'compare' && !LUMINANCE_ONLY_ALGORITHMS.has(algorithmB))) && (
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={useOklab}
+                    onChange={(e) => setUseOklab(e.target.checked)}
+                  />
+                  <span>Perceptual OKLab matching</span>
+                </label>
+              )}
 
               {(SERPENTINE_ALGORITHMS.has(algorithmA) ||
                 (mode === 'compare' && SERPENTINE_ALGORITHMS.has(algorithmB))) && (
