@@ -18,6 +18,11 @@
   box-sizing: border-box;
 }
 
+:focus-visible {
+  outline: 1px solid var(--accent-alt);
+  outline-offset: 2px;
+}
+
 html,
 body,
 #root {
@@ -56,6 +61,7 @@ body,
 }
 
 .brand-title {
+  white-space: nowrap;
   font-family: var(--mono);
   font-size: 13px;
   font-weight: 700;
@@ -86,6 +92,7 @@ body,
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
   transition: border-color 0.12s, background 0.12s, color 0.12s;
 }
@@ -162,6 +169,8 @@ body,
   background: var(--panel);
   border-right: 1px solid var(--border);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -189,6 +198,14 @@ body,
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--muted);
+  gap: 12px;
+}
+
+.section-header span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .control-row {
@@ -221,10 +238,76 @@ input[type='text'] {
   font-size: 12px;
 }
 
+select {
+  appearance: none;
+  padding-right: 24px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 13px center, right 9px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select:hover,
+input[type='text']:hover {
+  border-color: var(--border-strong);
+}
+
+/* Hairline track with a square-cut marker, like a registration scale */
 input[type='range'] {
+  appearance: none;
   width: 100%;
-  accent-color: var(--accent);
+  height: 16px;
   margin: 0;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) center / 100% 1px
+    no-repeat;
+  cursor: pointer;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 7px;
+  height: 14px;
+  background: var(--text);
+  border: none;
+  border-radius: 0;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 7px;
+  height: 14px;
+  background: var(--text);
+  border: none;
+  border-radius: 0;
+}
+
+input[type='range']:hover::-webkit-slider-thumb,
+input[type='range']:active::-webkit-slider-thumb {
+  background: var(--accent);
+}
+
+input[type='range']:hover::-moz-range-thumb,
+input[type='range']:active::-moz-range-thumb {
+  background: var(--accent);
+}
+
+input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  cursor: pointer;
+}
+
+input[type='checkbox']:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 2px var(--panel);
 }
 
 .checkbox-row {
@@ -584,6 +667,12 @@ input[type='range'] {
   overflow: hidden;
   border-right: 2px solid var(--accent);
   pointer-events: none;
+}
+
+@media (max-width: 1160px) {
+  .brand-tag {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {
