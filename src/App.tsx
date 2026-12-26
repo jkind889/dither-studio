@@ -20,10 +20,21 @@ import {
 } from './core/exporters';
 import { encodeRgbaGif, type GifFrameRgba } from './core/gifEncoder';
 import {
+  applyGradientMap,
+  DEFAULT_GRADIENT_STOPS,
+  type GradientStop,
+} from './core/gradientMap';
+import {
   isWebGL2Supported,
   supportsGpuAlgorithm,
   WebGLDitherPipeline,
 } from './core/gpu';
+import {
+  compositeLayers,
+  createSolidBuffer,
+  DEFAULT_LAYERS,
+  type StudioLayer,
+} from './core/layers';
 import {
   computeVideoTargetDimensions,
   isWebcamSupported,
@@ -45,6 +56,7 @@ import { extractOklabPalette } from './core/quantize';
 import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
 import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
+import { knockOutColor } from './core/transparency';
 import type {
   AlgorithmId,
   DitherOptions,
@@ -59,6 +71,9 @@ import {
   isWebMRecordingSupported,
 } from './core/videoExport';
 import { PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
+import { ColorField } from './ui/ColorField';
+import { GradientEditor } from './ui/GradientEditor';
+import { LayersPanel } from './ui/LayersPanel';
 import { VideoViewport } from './ui/VideoViewport';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
@@ -162,6 +177,8 @@ export function App() {
   });
   const [sharpenAmount, setSharpenAmount] = useState(0);
   const [sCurve, setSCurve] = useState(0);
+  const [gradientStops, setGradientStops] = useState<GradientStop[]>(DEFAULT_GRADIENT_STOPS);
+  const [gradientEnabled, setGradientEnabled] = useState(false);
 
   const [algorithmA, setAlgorithmA] = useState<AlgorithmId>('atkinson');
   const [algorithmB, setAlgorithmB] = useState<AlgorithmId>('blue-noise');
@@ -169,6 +186,9 @@ export function App() {
   const [paletteHexes, setPaletteHexes] = useState<string[]>(
     BUILTIN_PALETTES[0]!.colors,
   );
+  /** Palette index left out of the picture, or null to keep every ink */
+  const [transparentInk, setTransparentInk] = useState<number | null>(null);
+  const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
   const [serpentine, setSerpentine] = useState(true);
   const [useOklab, setUseOklab] = useState(true);
   const [strength, setStrength] = useState(1.0);
@@ -178,6 +198,7 @@ export function App() {
 
   const [riso, setRiso] = useState<RisoConfig>(DEFAULT_RISO_CONFIG);
   const [wipePercent, setWipePercent] = useState(0);
+  const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -260,11 +281,20 @@ export function App() {
     [customSource, sampleId],
   );
 
-  const prepared = useMemo(() => {
+  /** The adjusted picture before any gradient map: the wipe's "before" side */
+  const toned = useMemo(() => {
     const base = preprocessBuffer(sourceBuffer, preprocess);
     if (sharpenAmount === 0 && sCurve === 0) return base;
     return applyEnhancements(base, { sharpenAmount, sCurve });
   }, [sourceBuffer, preprocess, sharpenAmount, sCurve]);
+
+  const needsGradient = gradientEnabled || layers.some((l) => l.kind === 'gradient');
+  const gradientMapped = useMemo(
+    () => (needsGradient ? applyGradientMap(toned, gradientStops) : null),
+    [needsGradient, toned, gradientStops],
+  );
+  /** What the engines dither */
+  const prepared = gradientEnabled && gradientMapped ? gradientMapped : toned;
 
   const paletteRgb = useMemo(
     () => paletteHexes.map(hexToRgb),
@@ -343,6 +373,61 @@ export function App() {
     [mode, videoSource, prepared, riso],
   );
 
+  const needsPhotoLayer = layers.some((l) => l.kind === 'photo');
+  /** The unadjusted source on the dither's own pixel grid */
+  const photoLayer = useMemo(
+    () =>
+      needsPhotoLayer
+        ? preprocessBuffer(sourceBuffer, {
+            pixelScale: preprocess.pixelScale,
+            brightness: 0,
+            contrast: 0,
+            gamma: 1,
+            grayscale: false,
+          })
+        : null,
+    [needsPhotoLayer, sourceBuffer, preprocess.pixelScale],
+  );
+
+  /** Turns an engine's output into the finished picture: transparent ink first, then layers. */
+  const finish = useCallback(
+    (output: PixelBuffer, isRiso: boolean): PixelBuffer => {
+      const { width, height } = output;
+      const ink = isRiso || transparentInk === null ? undefined : paletteRgb[transparentInk];
+      const own = ink ? knockOutColor(output, ink) : output;
+      return compositeLayers(
+        width,
+        height,
+        layers.flatMap((layer) => {
+          const buffer =
+            layer.kind === 'dither'
+              ? own
+              : layer.kind === 'photo'
+                ? photoLayer
+                : layer.kind === 'gradient'
+                  ? gradientMapped
+                  : createSolidBuffer(width, height, hexToRgb(layer.hex));
+          return buffer ? [{ ...layer, buffer }] : [];
+        }),
+      );
+    },
+    [transparentInk, paletteRgb, layers, photoLayer, gradientMapped],
+  );
+
+  const finalA = useMemo(() => resultA && finish(resultA.buffer, false), [resultA, finish]);
+  const finalB = useMemo(() => resultB && finish(resultB.buffer, false), [resultB, finish]);
+  const finalRiso = useMemo(
+    () => risoResult && finish(risoResult.buffer, true),
+    [risoResult, finish],
+  );
+
+  const replacePalette = useCallback((hexes: string[], id = 'custom') => {
+    setPaletteHexes(hexes);
+    setPaletteId(id);
+    // The old index would now point at an unrelated color.
+    setTransparentInk(null);
+  }, []);
+
   const openVideoFile = useCallback(
     (file: File) => {
       stopActiveVideo();
@@ -415,8 +500,7 @@ export function App() {
             setMediaNotice('ACO file contained fewer than 2 supported swatches');
             return;
           }
-          setPaletteHexes(parsed.slice(0, 8).map((s) => s.hex));
-          setPaletteId('custom');
+          replacePalette(parsed.slice(0, 8).map((s) => s.hex));
         } catch (err) {
           setMediaNotice(
             err instanceof Error ? err.message : 'Failed to parse .ACO swatches',
@@ -429,7 +513,7 @@ export function App() {
       const buffer = await loadImageFile(file);
       setCustomSource({ name: file.name, buffer });
     },
-    [openVideoFile, stopActiveVideo],
+    [openVideoFile, replacePalette, stopActiveVideo],
   );
 
   // Support Ctrl+V pasting screenshots directly into the studio
@@ -464,6 +548,7 @@ export function App() {
         webglAvailable &&
         sharpenAmount === 0 &&
         sCurve === 0 &&
+        !gradientEnabled &&
         (mode === 'risograph' ||
           (supportsGpuAlgorithm(algorithmA) &&
             (algorithmA !== 'halftone' || halftoneShape === 'circle')));
@@ -523,11 +608,12 @@ export function App() {
           sharpenAmount === 0 && sCurve === 0
             ? prep
             : applyEnhancements(prep, { sharpenAmount, sCurve });
+        const mapped = gradientEnabled ? applyGradientMap(enhanced, gradientStops) : enhanced;
         const outBuf =
           mode === 'risograph'
-            ? runRisographSeparation(enhanced, riso).buffer
+            ? runRisographSeparation(mapped, riso).buffer
             : runDitherWithShape(
-                enhanced,
+                mapped,
                 {
                   algorithm: algorithmA,
                   palette: paletteRgb,
@@ -605,6 +691,8 @@ export function App() {
     },
     [
       algorithmA,
+      gradientEnabled,
+      gradientStops,
       halftoneAngle,
       halftoneCellSize,
       halftoneShape,
@@ -623,9 +711,8 @@ export function App() {
   );
 
   const selectPresetPalette = (id: string) => {
-    setPaletteId(id);
     const found = BUILTIN_PALETTES.find((p) => p.id === id);
-    if (found) setPaletteHexes([...found.colors]);
+    if (found) replacePalette([...found.colors], id);
   };
 
   const updateRisoLayer = (
@@ -644,14 +731,17 @@ export function App() {
       const ctx = c.getContext('2d');
       if (!ctx || c.width === 0 || c.height === 0) return;
       const img = ctx.getImageData(0, 0, c.width, c.height);
+      const frame = { width: c.width, height: c.height, data: img.data };
+      const ink =
+        mode === 'risograph' || transparentInk === null ? undefined : paletteRgb[transparentInk];
       exportBufferToPng(
-        { width: c.width, height: c.height, data: img.data },
+        ink ? knockOutColor(frame, ink) : frame,
         Math.max(1, preprocess.pixelScale),
         `dither-${mode === 'risograph' ? 'riso' : algorithmA}-frame.png`,
       );
       return;
     }
-    const target = mode === 'risograph' ? risoResult?.buffer : resultA?.buffer;
+    const target = mode === 'risograph' ? finalRiso : finalA;
     if (!target) return;
     exportBufferToPng(
       target,
@@ -670,11 +760,10 @@ export function App() {
       const pair = [only, contrast].sort(
         (a, b) => relativeLuminance(hexToRgb(a)) - relativeLuminance(hexToRgb(b)),
       );
-      setPaletteHexes(pair);
+      replacePalette(pair);
     } else if (unique.length >= 2) {
-      setPaletteHexes(unique);
+      replacePalette(unique);
     }
-    setPaletteId('custom');
   };
 
   const handleExportAco = () => {
@@ -695,7 +784,7 @@ export function App() {
       return;
     }
     if (!resultA) return;
-    const bytes = exportDitherToPsd(resultA, prepared, { splitInkLayers: true });
+    const bytes = exportDitherToPsd(resultA, toned, { splitInkLayers: true });
     triggerDownload(
       new Blob([bytes.buffer as ArrayBuffer], { type: 'image/vnd.adobe.photoshop' }),
       `dither-${algorithmA}.psd`,
@@ -834,6 +923,14 @@ export function App() {
 
   const activeWidth = videoSource ? videoMetrics?.width ?? 0 : prepared.width;
   const activeHeight = videoSource ? videoMetrics?.height ?? 0 : prepared.height;
+
+  /** Every preview on screen shares one frame size, so pictures line up for comparison. */
+  const frame = {
+    width: prepared.width,
+    height: prepared.height,
+    zoom,
+    panels: (mode === 'compare' ? 2 : 1) + (showOriginal ? 1 : 0),
+  };
 
   return (
     <div className="studio-shell">
@@ -1167,27 +1264,29 @@ export function App() {
                 ))}
               </select>
 
-              <div className="swatch-row">
+              <div className="ink-grid">
                 {paletteHexes.map((hex, i) => (
-                  <div className="swatch-item" key={i}>
-                    <input
-                      type="color"
+                  <div className="ink-item" key={i}>
+                    <ColorField
                       value={hex}
-                      onChange={(e) => {
-                        const next = [...paletteHexes];
-                        next[i] = e.target.value;
-                        setPaletteHexes(next);
+                      label={`Ink ${i + 1}`}
+                      onChange={(next) => {
+                        setPaletteHexes(paletteHexes.map((h, idx) => (idx === i ? next : h)));
                         setPaletteId('custom');
                       }}
                     />
                     {paletteHexes.length > 2 ? (
                       <button
                         type="button"
-                        className="swatch-remove"
-                        aria-label="Remove color"
+                        className="icon-btn"
+                        aria-label={`Remove ink ${i + 1}`}
+                        title="Remove ink"
                         onClick={() => {
                           setPaletteHexes(paletteHexes.filter((_, idx) => idx !== i));
                           setPaletteId('custom');
+                          setTransparentInk((ink) =>
+                            ink === null || ink === i ? null : ink > i ? ink - 1 : ink,
+                          );
                         }}
                       >
                         ×
@@ -1208,6 +1307,45 @@ export function App() {
                   </button>
                 ) : null}
               </div>
+
+              <div className="control-row">
+                <div className="control-label">
+                  <span>Transparent Ink</span>
+                  <span className="control-value">
+                    {transparentInk === null ? 'None' : paletteHexes[transparentInk]}
+                  </span>
+                </div>
+                <div className="knockout-row">
+                  <button
+                    type="button"
+                    className={`knockout-chip ${transparentInk === null ? 'active' : ''}`}
+                    aria-label="Keep every ink"
+                    aria-pressed={transparentInk === null}
+                    title="Keep every ink"
+                    onClick={() => setTransparentInk(null)}
+                  >
+                    –
+                  </button>
+                  {paletteHexes.map((hex, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      className={`knockout-chip ${transparentInk === i ? 'active' : ''}`}
+                      style={{ background: transparentInk === i ? undefined : hex }}
+                      aria-label={`Make ink ${i + 1} (${hex}) transparent`}
+                      aria-pressed={transparentInk === i}
+                      title={`Make ${hex} transparent`}
+                      onClick={() => setTransparentInk(i)}
+                    />
+                  ))}
+                </div>
+                <p className="hint">
+                  {videoSource
+                    ? 'Applies to exported PNG frames.'
+                    : 'Applies to the preview and PNG exports.'}
+                </p>
+              </div>
+
               <button
                 type="button"
                 className="btn"
@@ -1254,25 +1392,25 @@ export function App() {
           <section className="section">
             <div className="section-header">
               <span>Risograph Plates</span>
-              <input
-                type="color"
+              <span>{riso.layers.length} inks</span>
+            </div>
+
+            <div className="riso-layer-card riso-layer-head">
+              <ColorField
                 value={riso.paperHex}
-                title="Paper stock color"
-                onChange={(e) =>
-                  setRiso((prev) => ({ ...prev, paperHex: e.target.value }))
-                }
+                label="Paper stock color"
+                onChange={(paperHex) => setRiso((prev) => ({ ...prev, paperHex }))}
               />
+              <strong>Paper Stock</strong>
             </div>
 
             {riso.layers.map((layer) => (
               <div className="riso-layer-card" key={layer.id}>
                 <div className="riso-layer-head">
-                  <input
-                    type="color"
+                  <ColorField
                     value={layer.hex}
-                    onChange={(e) =>
-                      updateRisoLayer(layer.id, { hex: e.target.value })
-                    }
+                    label={`${layer.name} color`}
+                    onChange={(hex) => updateRisoLayer(layer.id, { hex })}
                   />
                   <strong>{layer.name}</strong>
                 </div>
@@ -1350,6 +1488,50 @@ export function App() {
             ) : null}
           </section>
         )}
+
+        <section className="section">
+          <div className="section-header">
+            <span>Gradient Map</span>
+            <span>{gradientStops.length} stops</span>
+          </div>
+          <label className="checkbox-row">
+            <input
+              type="checkbox"
+              checked={gradientEnabled}
+              onChange={(e) => setGradientEnabled(e.target.checked)}
+            />
+            <span>Recolor tones before dithering</span>
+          </label>
+          {needsGradient ? (
+            <GradientEditor
+              stops={gradientStops}
+              onChange={setGradientStops}
+              onUseAsPalette={mode === 'risograph' ? undefined : (hexes) => replacePalette(hexes)}
+            />
+          ) : null}
+        </section>
+
+        <section className="section">
+          <div className="section-header">
+            <span>Layers</span>
+            <span>{layers.length}</span>
+          </div>
+          {videoSource ? (
+            <p className="hint">Layers work on still images. Your stack is kept for later.</p>
+          ) : (
+            <>
+              <LayersPanel
+                layers={layers}
+                onChange={setLayers}
+                outputName={mode === 'risograph' ? 'Risograph' : 'Dither'}
+              />
+              <p className="hint">
+                PNG exports include layers. SVG and PSD contain only the{' '}
+                {mode === 'risograph' ? 'risograph' : 'dither'}.
+              </p>
+            </>
+          )}
+        </section>
 
         <section className="section">
           <div className="section-header">
@@ -1516,6 +1698,18 @@ export function App() {
           ) : null}
 
           <div style={{ display: 'flex', gap: 4 }}>
+            {!videoSource ? (
+              <button
+                type="button"
+                className={`btn ${showOriginal ? 'active' : ''}`}
+                aria-pressed={showOriginal}
+                title="Show the untouched source next to the preview"
+                style={{ marginRight: 8 }}
+                onClick={() => setShowOriginal(!showOriginal)}
+              >
+                Original
+              </button>
+            ) : null}
             {(['fit', 1, 2, 3] as const).map((z) => (
               <button
                 key={String(z)}
@@ -1566,39 +1760,52 @@ export function App() {
             />
           ) : null}
 
-          {!videoSource && mode === 'single' && resultA ? (
-            <WipeCanvas
-              original={prepared}
-              processed={resultA.buffer}
-              wipePercent={wipePercent}
-              zoom={zoom}
-              label={`${getAlgorithmMeta(algorithmA).name} · ${resultA.durationMs.toFixed(1)}ms`}
-            />
-          ) : null}
+          {!videoSource ? (
+            <div className="preview-row">
+              {showOriginal ? (
+                <PixelCanvas
+                  buffer={sourceBuffer}
+                  frame={frame}
+                  label={`Original · ${sourceBuffer.width}×${sourceBuffer.height}`}
+                  smooth
+                />
+              ) : null}
 
-          {!videoSource && mode === 'compare' && resultA && resultB ? (
-            <div className="compare-grid">
-              <PixelCanvas
-                buffer={resultA.buffer}
-                zoom={zoom}
-                label={`A · ${getAlgorithmMeta(algorithmA).name} (${resultA.durationMs.toFixed(1)}ms)`}
-              />
-              <PixelCanvas
-                buffer={resultB.buffer}
-                zoom={zoom}
-                label={`B · ${getAlgorithmMeta(algorithmB).name} (${resultB.durationMs.toFixed(1)}ms)`}
-              />
+              {mode === 'single' && resultA && finalA ? (
+                <WipeCanvas
+                  original={toned}
+                  processed={finalA}
+                  wipePercent={wipePercent}
+                  frame={frame}
+                  label={`${getAlgorithmMeta(algorithmA).name} · ${resultA.durationMs.toFixed(1)}ms`}
+                />
+              ) : null}
+
+              {mode === 'compare' && resultA && resultB && finalA && finalB ? (
+                <>
+                  <PixelCanvas
+                    buffer={finalA}
+                    frame={frame}
+                    label={`A · ${getAlgorithmMeta(algorithmA).name} (${resultA.durationMs.toFixed(1)}ms)`}
+                  />
+                  <PixelCanvas
+                    buffer={finalB}
+                    frame={frame}
+                    label={`B · ${getAlgorithmMeta(algorithmB).name} (${resultB.durationMs.toFixed(1)}ms)`}
+                  />
+                </>
+              ) : null}
+
+              {mode === 'risograph' && risoResult && finalRiso ? (
+                <WipeCanvas
+                  original={toned}
+                  processed={finalRiso}
+                  wipePercent={wipePercent}
+                  frame={frame}
+                  label={`Risograph (${riso.layers.length} plates) · ${risoResult.durationMs.toFixed(1)}ms`}
+                />
+              ) : null}
             </div>
-          ) : null}
-
-          {!videoSource && mode === 'risograph' && risoResult ? (
-            <WipeCanvas
-              original={prepared}
-              processed={risoResult.buffer}
-              wipePercent={wipePercent}
-              zoom={zoom}
-              label={`Risograph (${riso.layers.length} plates) · ${risoResult.durationMs.toFixed(1)}ms`}
-            />
           ) : null}
         </div>
       </main>

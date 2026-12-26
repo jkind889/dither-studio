@@ -8,6 +8,8 @@
   --muted: #939aa9;
   --accent: #ff48b0;
   --accent-alt: #00b8c2;
+  /* Shows through wherever a picture is transparent */
+  --checker: repeating-conic-gradient(#3d4352 0% 25%, #2a2e38 0% 50%) 0 0 / 16px 16px;
   --mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
   --sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
@@ -127,6 +129,35 @@ body,
   gap: 6px;
 }
 
+.btn-row .btn {
+  flex: 1 1 auto;
+  padding-inline: 6px;
+}
+
+.icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: none;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.icon-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
 .sidebar {
   background: var(--panel);
   border-right: 1px solid var(--border);
@@ -216,43 +247,197 @@ input[type='range'] {
   gap: 6px;
 }
 
-.swatch-row {
+.color-field {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.swatch-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  flex: 1;
+  min-width: 0;
   background: var(--bg);
   border: 1px solid var(--border);
-  padding: 3px 5px;
 }
 
-.swatch-item input[type='color'] {
-  width: 20px;
-  height: 20px;
-  border: none;
+.color-field:hover {
+  border-color: var(--border-strong);
+}
+
+.color-field input[type='color'] {
+  appearance: none;
+  flex: none;
+  width: 34px;
+  height: 26px;
   padding: 0;
-  background: transparent;
-  cursor: pointer;
-}
-
-.swatch-remove {
   background: none;
   border: none;
-  color: var(--muted);
+  border-right: 1px solid var(--border);
   cursor: pointer;
-  font-family: var(--mono);
-  font-size: 12px;
-  padding: 0 2px;
 }
 
-.swatch-remove:hover {
+.color-field input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-field input[type='color']::-webkit-color-swatch {
+  border: none;
+  border-radius: 0;
+}
+
+.color-field input[type='color']::-moz-color-swatch {
+  border: none;
+  border-radius: 0;
+}
+
+.color-field .hex-input {
+  min-width: 0;
+  padding: 0 7px;
+  background: none;
+  border: none;
+  font-size: 11px;
+}
+
+.color-field .hex-input[aria-invalid='true'] {
+  color: var(--accent);
+}
+
+.color-field input:focus-visible {
+  outline-offset: 0;
+}
+
+.ink-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.ink-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.knockout-row {
+  display: flex;
+  gap: 4px;
+}
+
+.knockout-chip {
+  flex: 1;
+  max-width: 36px;
+  height: 22px;
+  padding: 0;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  color: var(--muted);
+  font-family: var(--mono);
+  cursor: pointer;
+}
+
+.knockout-chip:hover {
+  border-color: var(--text);
+}
+
+.knockout-chip.active {
+  background: var(--checker);
+  outline: 1px solid var(--text);
+  outline-offset: 1px;
+}
+
+.knockout-chip.active:first-child {
+  background: var(--bg);
   color: var(--text);
+}
+
+.gradient-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gradient-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The side margins keep the outermost markers inside the panel. */
+.gradient-track {
+  position: relative;
+  height: 28px;
+  margin: 0 5px 6px;
+  border: 1px solid var(--border-strong);
+  cursor: copy;
+}
+
+.gradient-stop {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 10px;
+  padding: 0;
+  transform: translateX(-50%);
+  border: 1px solid #0e0f12;
+  box-shadow: 0 0 0 1px var(--muted);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.gradient-stop.active {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.gradient-selected {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layer-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.layer-card.is-hidden .layer-mix,
+.layer-card.is-hidden .color-field {
+  opacity: 0.45;
+}
+
+.layer-head {
+  display: flex;
+  align-items: center;
+}
+
+.layer-name {
+  flex: 1;
+}
+
+.layer-mix {
+  display: grid;
+  grid-template-columns: 108px 1fr 4ch;
+  align-items: center;
+  gap: 8px;
+}
+
+.layer-mix select {
+  padding-block: 4px;
+  font-size: 11px;
+}
+
+.layer-mix .control-value {
+  text-align: right;
 }
 
 .riso-layer-card {
@@ -268,6 +453,14 @@ input[type='range'] {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.riso-layer-card.riso-layer-head {
+  flex-direction: row;
+}
+
+.riso-layer-head .color-field {
+  flex: 0 0 104px;
 }
 
 .riso-mini-grid {
@@ -318,24 +511,49 @@ input[type='range'] {
   flex: 1;
   overflow: auto;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  /* "safe" keeps the top left corner reachable when a zoomed picture overflows. */
+  align-items: safe center;
+  justify-content: safe center;
   padding: 24px;
+  /* Previews are sized in shares of this box. */
+  container-type: size;
+}
+
+.preview-row {
+  flex: none;
+  display: flex;
+  align-items: center;
   gap: 20px;
 }
 
 .canvas-frame {
   position: relative;
+  flex: none;
+  /* The border sits outside, so zoomed pictures keep whole screen pixels. */
+  box-sizing: content-box;
   border: 1px solid var(--border-strong);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
   background: #000;
   line-height: 0;
 }
 
+.canvas-frame.shows-alpha {
+  background: var(--checker);
+}
+
+.canvas-frame.shows-alpha > canvas {
+  width: 100%;
+  height: 100%;
+}
+
 .canvas-frame canvas {
   display: block;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
+}
+
+.canvas-frame canvas.smooth {
+  image-rendering: auto;
 }
 
 .canvas-badge {
@@ -350,6 +568,11 @@ input[type='range'] {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text);
+  line-height: 1.5;
+  max-width: calc(100% - 16px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   pointer-events: none;
 }
 
@@ -361,14 +584,6 @@ input[type='range'] {
   overflow: hidden;
   border-right: 2px solid var(--accent);
   pointer-events: none;
-}
-
-.compare-grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
 }
 
 @media (max-width: 900px) {

@@ -10,7 +10,10 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
   - Print screening: **Rotated Clustered-Dot Halftone**
 - **Perceptual OKLab palette matching** (`src/core/color.ts`) + editable 2–8 ink palettes
 - **Risograph spot-color plate separator** (`src/core/risograph.ts`) with independent ink angles, cell sizes, misprint offsets, and subtractive multiply blending
-- **Studio modes**: Single (with Before/After wipe), Side-by-Side Algorithm Compare, and Risograph
+- **Studio modes**: Single (with Before/After wipe), Side-by-Side Algorithm Compare, and Risograph, each with the untouched **Original** alongside on request
+- **Gradient maps** (`src/core/gradientMap.ts`): 2–8 editable shadow-to-highlight color stops, blended in OKLab, applied before dithering or used as a layer
+- **Layers** (`src/core/layers.ts`): color, photo, and gradient layers around the dither, with order, visibility, opacity, and 8 blend modes (still images; included in PNG exports)
+- **Transparent ink** (`src/core/transparency.ts`): drop one palette color from the preview and PNG exports
 - **Exports** (`src/core/exporters.ts`): pixel-exact PNG and run-length merged vector SVG
 - **Inputs**: 3 built-in procedural test scenes + file upload, drag-and-drop, and `Ctrl+V` clipboard paste
 
