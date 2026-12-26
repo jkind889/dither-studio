@@ -103,7 +103,7 @@ describe('OKLab auto-palette extraction (k-means++)', () => {
     }
   });
 
-  it('clamps colorCount into [2, 8] and is deterministic across calls', () => {
+  it('clamps colorCount into [2, 16] and is deterministic across calls', () => {
     const sample = generateSample('rotunda-glow', 64, 48);
 
     expect(extractOklabPalette(sample, 0)).toHaveLength(2);
@@ -111,9 +111,9 @@ describe('OKLab auto-palette extraction (k-means++)', () => {
     expect(extractOklabPalette(sample, -5)).toHaveLength(2);
     expect(extractOklabPalette(sample, 4)).toHaveLength(4);
     expect(extractOklabPalette(sample, 8)).toHaveLength(8);
-    expect(extractOklabPalette(sample, 12)).toHaveLength(8);
-    expect(extractOklabPalette(sample, 99)).toHaveLength(8);
-    expect(extractOklabPalette(sample, Number.POSITIVE_INFINITY)).toHaveLength(8);
+    expect(extractOklabPalette(sample, 16)).toHaveLength(16);
+    expect(extractOklabPalette(sample, 99)).toHaveLength(16);
+    expect(extractOklabPalette(sample, Number.POSITIVE_INFINITY)).toHaveLength(16);
     expect(extractOklabPalette(sample, Number.NaN)).toHaveLength(2);
 
     const runA = extractOklabPalette(sample, 5, 512);

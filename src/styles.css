@@ -384,6 +384,38 @@ input[type='checkbox']:checked {
   outline-offset: 0;
 }
 
+.palette-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.palette-row select,
+.palette-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.extract-count {
+  flex: none;
+  width: 58px;
+}
+
+select:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.link-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .ink-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -398,13 +430,12 @@ input[type='checkbox']:checked {
 }
 
 .knockout-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));
   gap: 4px;
 }
 
 .knockout-chip {
-  flex: 1;
-  max-width: 36px;
   height: 22px;
   padding: 0;
   background: var(--bg);

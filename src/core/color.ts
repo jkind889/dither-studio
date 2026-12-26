@@ -146,6 +146,10 @@ export function findNearestColorIndex(
   return bestIdx;
 }
 
+/** Palette size limits, shared by the studio, the GPU shaders, color extraction and PSD export */
+export const MIN_INKS = 2;
+export const MAX_INKS = 16;
+
 export const BUILTIN_PALETTES: Palette[] = [
   {
     id: 'mac-1bit',

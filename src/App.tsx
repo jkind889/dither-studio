@@ -11,7 +11,14 @@ import {
   selectStippleInkAndPaper,
 } from './core/algorithms/stipple';
 import { exportTspToSvg, solveStippleTsp } from './core/algorithms/tspLine';
-import { BUILTIN_PALETTES, hexToRgb, relativeLuminance, rgbToHex } from './core/color';
+import {
+  BUILTIN_PALETTES,
+  hexToRgb,
+  MAX_INKS,
+  MIN_INKS,
+  relativeLuminance,
+  rgbToHex,
+} from './core/color';
 import { applyEnhancements } from './core/enhance';
 import {
   exportBufferToPng,
@@ -46,6 +53,17 @@ import {
   exportRisographToPsd,
   parseAcoPalette,
 } from './core/photoshop';
+import {
+  addPalette,
+  editPalette,
+  pickDistinctColors,
+  removeCurrentPalette,
+  renameCurrentPalette,
+  selectPalette,
+  suggestInk,
+  uniqueColors,
+  type PaletteBook,
+} from './core/palettes';
 import { preprocessBuffer } from './core/preprocess';
 import { extractOklabPalette } from './core/quantize';
 import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
@@ -68,6 +86,8 @@ import { PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
 import { ColorField } from './ui/ColorField';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
+import { RenameField } from './ui/RenameField';
+import { usePaletteBook } from './ui/usePaletteBook';
 import {
   useFinishedPicture,
   useStillRender,
@@ -175,10 +195,13 @@ export function App() {
 
   const [algorithmA, setAlgorithmA] = useState<AlgorithmId>('atkinson');
   const [algorithmB, setAlgorithmB] = useState<AlgorithmId>('blue-noise');
-  const [paletteId, setPaletteId] = useState<string>(BUILTIN_PALETTES[0]!.id);
-  const [paletteHexes, setPaletteHexes] = useState<string[]>(
-    BUILTIN_PALETTES[0]!.colors,
-  );
+  const { book: paletteBook, setBook: setPaletteBook, isSaved: palettesSaved } = usePaletteBook();
+  const { id: paletteId, colors: paletteHexes } = paletteBook.current;
+  const [paletteNotice, setPaletteNotice] = useState<string | null>(null);
+  const [isRenamingPalette, setIsRenamingPalette] = useState(false);
+  const [extractCount, setExtractCount] = useState(4);
+  /** The palettes as they were before a deletion, until something else changes them */
+  const [deletedFrom, setDeletedFrom] = useState<PaletteBook | null>(null);
   /** Palette index left out of the picture, or null to keep every ink */
   const [transparentInk, setTransparentInk] = useState<number | null>(null);
   const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
@@ -347,12 +370,20 @@ export function App() {
   const secondPicture = useFinishedPicture(second.shown, layers, gradientStops, transparentInk);
   const [queuedExport, setQueuedExport] = useState<PreviewExport | null>(null);
 
-  const replacePalette = useCallback((hexes: string[], id = 'custom') => {
-    setPaletteHexes(hexes);
-    setPaletteId(id);
+  /** Switches to other colors. The palette in use stays in the menu. */
+  const switchPalette = useCallback((change: (book: PaletteBook) => PaletteBook) => {
+    setPaletteBook(change);
+    setPaletteNotice(null);
+    setDeletedFrom(null);
     // The old index would now point at an unrelated color.
     setTransparentInk(null);
-  }, []);
+  }, [setPaletteBook]);
+
+  const editInks = (edit: (colors: string[]) => string[]) => {
+    setPaletteBook((book) => editPalette(book, edit));
+    setPaletteNotice(null);
+    setDeletedFrom(null);
+  };
 
   const openVideoFile = useCallback(
     (file: File) => {
@@ -421,16 +452,20 @@ export function App() {
       if (file.name.toLowerCase().endsWith('.aco')) {
         try {
           const bytes = new Uint8Array(await file.arrayBuffer());
-          const parsed = parseAcoPalette(bytes);
-          if (parsed.length < 2) {
-            setMediaNotice('ACO file contained fewer than 2 supported swatches');
+          const found = uniqueColors(parseAcoPalette(bytes).map((swatch) => swatch.hex));
+          if (found.length < MIN_INKS) {
+            setPaletteNotice(`${file.name} has fewer than ${MIN_INKS} different usable colors.`);
             return;
           }
-          replacePalette(parsed.slice(0, 8).map((s) => s.hex));
+          const name = file.name.replace(/\.aco$/i, '') || 'Imported';
+          switchPalette((book) => addPalette(book, name, pickDistinctColors(found, MAX_INKS)));
+          if (found.length > MAX_INKS) {
+            setPaletteNotice(
+              `${file.name} has ${found.length} colors. Kept the ${MAX_INKS} most different ones.`,
+            );
+          }
         } catch (err) {
-          setMediaNotice(
-            err instanceof Error ? err.message : 'Failed to parse .ACO swatches',
-          );
+          setPaletteNotice(err instanceof Error ? err.message : 'Failed to parse .ACO swatches');
         }
         return;
       }
@@ -439,7 +474,7 @@ export function App() {
       const buffer = await loadImageFile(file);
       setCustomSource({ name: file.name, buffer });
     },
-    [openVideoFile, replacePalette, stopActiveVideo],
+    [openVideoFile, stopActiveVideo, switchPalette],
   );
 
   // Support Ctrl+V pasting screenshots directly into the studio
@@ -636,11 +671,6 @@ export function App() {
     ],
   );
 
-  const selectPresetPalette = (id: string) => {
-    const found = BUILTIN_PALETTES.find((p) => p.id === id);
-    if (found) replacePalette([...found.colors], id);
-  };
-
   const updateRisoLayer = (
     layerId: string,
     patch: Partial<RisoInkLayer>,
@@ -676,7 +706,7 @@ export function App() {
   };
 
   const handleAutoExtractPalette = () => {
-    const extracted = extractOklabPalette(prepared, paletteHexes.length);
+    const extracted = extractOklabPalette(prepared, extractCount);
     const unique = Array.from(new Set(extracted));
     if (unique.length === 1) {
       const only = unique[0]!;
@@ -685,9 +715,14 @@ export function App() {
       const pair = [only, contrast].sort(
         (a, b) => relativeLuminance(hexToRgb(a)) - relativeLuminance(hexToRgb(b)),
       );
-      replacePalette(pair);
+      switchPalette((book) => addPalette(book, 'Extracted', pair));
     } else if (unique.length >= 2) {
-      replacePalette(unique);
+      switchPalette((book) => addPalette(book, 'Extracted', unique));
+    }
+    if (unique.length < extractCount) {
+      setPaletteNotice(
+        `This image only has ${unique.length} distinct ${unique.length === 1 ? 'color' : 'colors'}.`,
+      );
     }
   };
 
@@ -695,7 +730,8 @@ export function App() {
     const bytes = exportPaletteToAco(paletteRgb, paletteHexes);
     triggerDownload(
       new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
-      `dither-palette-${paletteId}.aco`,
+      // The name comes back on import. These characters are not allowed in file names.
+      `${paletteBook.current.name.replace(/[\\/:*?"<>|]/g, '-')}.aco`,
     );
   };
 
@@ -1035,6 +1071,9 @@ export function App() {
             </button>
           </div>
           {mediaNotice ? <p className="hint" style={{ color: 'var(--accent)' }}>{mediaNotice}</p> : null}
+          {mode === 'risograph' && paletteNotice ? (
+            <p className="hint" style={{ color: 'var(--accent)' }}>{paletteNotice}</p>
+          ) : null}
           {renderError ? (
             <p className="hint" style={{ color: 'var(--accent)' }}>
               Could not render the preview: {renderError}
@@ -1215,21 +1254,95 @@ export function App() {
                 <span>Palette</span>
                 <span>{paletteHexes.length} inks</span>
               </div>
-              <select
-                value={paletteId}
-                onChange={(e) => selectPresetPalette(e.target.value)}
-              >
-                {paletteId === 'custom' ? (
-                  <option value="custom" disabled>
-                    Custom / Extracted
-                  </option>
+              <div className="palette-row">
+                {isRenamingPalette ? (
+                  <RenameField
+                    name={paletteBook.current.name}
+                    label="Palette name"
+                    onDone={(name) => {
+                      setIsRenamingPalette(false);
+                      if (name === null) return;
+                      setPaletteBook((book) => renameCurrentPalette(book, name));
+                      setPaletteNotice(null);
+                      setDeletedFrom(null);
+                    }}
+                  />
+                ) : (
+                  <select
+                    value={paletteId}
+                    aria-label="Palette"
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      switchPalette((book) => selectPalette(book, id));
+                    }}
+                  >
+                    {paletteBook.custom.length > 0 ? (
+                      <optgroup label="Yours">
+                        {paletteBook.custom.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                    <optgroup label="Presets">
+                      {BUILTIN_PALETTES.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                )}
+                {paletteBook.custom.includes(paletteBook.current) && !isRenamingPalette ? (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Rename palette ${paletteBook.current.name}`}
+                      title="Rename this palette"
+                      onClick={() => setIsRenamingPalette(true)}
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`Delete palette ${paletteBook.current.name}`}
+                      title="Delete this palette"
+                      onClick={() => {
+                        switchPalette(removeCurrentPalette);
+                        setPaletteNotice(`Deleted ${paletteBook.current.name}.`);
+                        setDeletedFrom(paletteBook);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </>
                 ) : null}
-                {BUILTIN_PALETTES.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+              </div>
+              {!palettesSaved ? (
+                <p className="hint">
+                  This browser is not saving your palettes. Export an .ACO to keep one.
+                </p>
+              ) : null}
+              {paletteNotice ? (
+                <p className="hint" role="status" style={{ color: 'var(--accent)' }}>
+                  {paletteNotice}
+                  {deletedFrom ? (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => switchPalette(() => deletedFrom)}
+                      >
+                        Undo
+                      </button>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
 
               <div className="ink-grid">
                 {paletteHexes.map((hex, i) => (
@@ -1237,20 +1350,18 @@ export function App() {
                     <ColorField
                       value={hex}
                       label={`Ink ${i + 1}`}
-                      onChange={(next) => {
-                        setPaletteHexes(paletteHexes.map((h, idx) => (idx === i ? next : h)));
-                        setPaletteId('custom');
-                      }}
+                      onChange={(next) =>
+                        editInks((colors) => colors.map((c, idx) => (idx === i ? next : c)))
+                      }
                     />
-                    {paletteHexes.length > 2 ? (
+                    {paletteHexes.length > MIN_INKS ? (
                       <button
                         type="button"
                         className="icon-btn"
                         aria-label={`Remove ink ${i + 1}`}
                         title="Remove ink"
                         onClick={() => {
-                          setPaletteHexes(paletteHexes.filter((_, idx) => idx !== i));
-                          setPaletteId('custom');
+                          editInks((colors) => colors.filter((_, idx) => idx !== i));
                           setTransparentInk((ink) =>
                             ink === null || ink === i ? null : ink > i ? ink - 1 : ink,
                           );
@@ -1261,14 +1372,11 @@ export function App() {
                     ) : null}
                   </div>
                 ))}
-                {paletteHexes.length < 8 ? (
+                {paletteHexes.length < MAX_INKS ? (
                   <button
                     type="button"
                     className="btn"
-                    onClick={() => {
-                      setPaletteHexes([...paletteHexes, '#ff48b0']);
-                      setPaletteId('custom');
-                    }}
+                    onClick={() => editInks((colors) => [...colors, suggestInk(colors)])}
                   >
                     + Ink
                   </button>
@@ -1313,15 +1421,31 @@ export function App() {
                 </p>
               </div>
 
-              <button
-                type="button"
-                className="btn"
-                disabled={videoSource !== null}
-                title="Extract perceptual OKLab k-means++ palette from the current image"
-                onClick={handleAutoExtractPalette}
-              >
-                Auto Extract (OKLab)
-              </button>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={videoSource !== null}
+                  title="Extract perceptual OKLab k-means++ palette from the current image"
+                  onClick={handleAutoExtractPalette}
+                >
+                  Auto Extract (OKLab)
+                </button>
+                <select
+                  className="extract-count"
+                  value={extractCount}
+                  disabled={videoSource !== null}
+                  aria-label="Number of colors to extract"
+                  title="Number of colors to extract"
+                  onChange={(e) => setExtractCount(Number(e.target.value))}
+                >
+                  {Array.from({ length: MAX_INKS - MIN_INKS + 1 }, (_, i) => (
+                    <option key={i} value={i + MIN_INKS}>
+                      {i + MIN_INKS}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="btn-row">
                 <button
                   type="button"
@@ -1473,7 +1597,11 @@ export function App() {
             <GradientEditor
               stops={gradientStops}
               onChange={setGradientStops}
-              onUseAsPalette={mode === 'risograph' ? undefined : (hexes) => replacePalette(hexes)}
+              onUseAsPalette={
+                mode === 'risograph'
+                  ? undefined
+                  : (hexes) => switchPalette((book) => addPalette(book, 'From gradient', hexes))
+              }
             />
           ) : null}
         </section>

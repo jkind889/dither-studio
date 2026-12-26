@@ -53,7 +53,7 @@ import type { DitherOptions, PixelBuffer, RGB, RisoConfig } from '../src/core/ty
  * Dither
  *   R12 The document always opens looking exactly like the dithered output.
  *   R13 splitInkLayers adds one layer per palette color, and those layers add up to the dithered
- *       output. The layers below them are hidden, so switching an ink off removes it. Above 8
+ *       output. The layers below them are hidden, so switching an ink off removes it. Above 16
  *       colors the option has no effect.
  *   R14 The source lines up with the output pixel for pixel, even when it is the original-size
  *       image the output was downscaled from.
@@ -793,14 +793,14 @@ describe('Dither .psd', () => {
     }
   });
 
-  it('R13: splits 8 colors, and leaves larger palettes unsplit', () => {
-    const colors = (n: number) => Array.from({ length: n }, (_, i) => ({ r: i * 25, g: 255 - i * 20, b: 90 }));
+  it('R13: splits 16 colors, and leaves larger palettes unsplit', () => {
+    const colors = (n: number) => Array.from({ length: n }, (_, i) => ({ r: i * 14, g: 255 - i * 12, b: 90 }));
     const count = (n: number) => {
       const result = runDither(opaque, ditherOptions(colors(n)));
       return readPsd(exportDitherToPsd(result, opaque, { splitInkLayers: true })).layers.length;
     };
-    expect(count(8)).toBe(2 + 8);
-    expect(count(9)).toBe(2);
+    expect(count(16)).toBe(2 + 16);
+    expect(count(17)).toBe(2);
   });
 
   it('R14: brings an original-size source onto the dithered pixel grid', () => {

@@ -1,4 +1,4 @@
-import { hexToRgb, rgbToHex } from './color';
+import { hexToRgb, MAX_INKS, rgbToHex } from './color';
 import { preprocessBuffer } from './preprocess';
 import { isRisoPixelInked, runRisographSeparation } from './risograph';
 import type { DitherResult, PixelBuffer, RGB, RisoConfig } from './types';
@@ -28,7 +28,7 @@ export interface PsdLayerInput {
 }
 
 export interface DitherPsdOptions {
-  /** Add one editable layer per palette color. Ignored above 8 colors (default: false) */
+  /** Add one editable layer per palette color. Ignored above `MAX_INKS` colors (default: false) */
   splitInkLayers?: boolean;
 }
 
@@ -651,8 +651,6 @@ function alignSource(source: PixelBuffer, width: number, height: number): PixelB
   );
 }
 
-const MAX_SPLIT_INKS = 8;
-
 /**
  * Exports a dithered result as a Photoshop document that opens looking exactly like it: the
  * optional source at the bottom, then the dithered output.
@@ -667,7 +665,7 @@ export function exportDitherToPsd(
 ): FileBytes {
   const { buffer, indices, palette } = result;
   const { width, height, data } = buffer;
-  const splitInks = options.splitInkLayers === true && palette.length <= MAX_SPLIT_INKS;
+  const splitInks = options.splitInkLayers === true && palette.length <= MAX_INKS;
   const layers: PsdLayerInput[] = [];
 
   if (source) {

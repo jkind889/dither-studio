@@ -184,11 +184,11 @@ describe('packPaletteUniforms', () => {
     });
   });
 
-  it('clamps to 1..8 colors', () => {
-    const many = Array.from({ length: 12 }, (_, i) => ({ r: i, g: i, b: i }));
-    expect(packPaletteUniforms(many).count).toBe(8);
+  it('clamps to 1..16 colors', () => {
+    const many = Array.from({ length: 20 }, (_, i) => ({ r: i, g: i, b: i }));
+    expect(packPaletteUniforms(many).count).toBe(16);
     expect(packPaletteUniforms([]).count).toBe(1);
-    expect(packPaletteUniforms([]).rgb).toHaveLength(24);
+    expect(packPaletteUniforms([]).rgb).toHaveLength(48);
   });
 
   it('refills a reused target whenever palette content or sorting changes', () => {

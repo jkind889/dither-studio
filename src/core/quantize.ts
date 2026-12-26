@@ -1,8 +1,13 @@
-import { oklabToRgb, relativeLuminance, rgbToHex, rgbToOklab } from './color';
+import {
+  MAX_INKS,
+  MIN_INKS,
+  oklabToRgb,
+  relativeLuminance,
+  rgbToHex,
+  rgbToOklab,
+} from './color';
 import type { PixelBuffer, RGB } from './types';
 
-const MIN_COLORS = 2;
-const MAX_COLORS = 8;
 const DEFAULT_MAX_SAMPLES = 4096;
 const MAX_LLOYD_ITERATIONS = 20;
 const CONVERGENCE_EPS_SQ = 1e-9;
@@ -18,9 +23,9 @@ function createMulberry32(initialSeed: number): () => number {
 }
 
 function clampColorCount(colorCount: number): number {
-  if (Number.isNaN(colorCount)) return MIN_COLORS;
-  if (!Number.isFinite(colorCount)) return colorCount > 0 ? MAX_COLORS : MIN_COLORS;
-  return Math.max(MIN_COLORS, Math.min(MAX_COLORS, Math.round(colorCount)));
+  if (Number.isNaN(colorCount)) return MIN_INKS;
+  if (!Number.isFinite(colorCount)) return colorCount > 0 ? MAX_INKS : MIN_INKS;
+  return Math.max(MIN_INKS, Math.min(MAX_INKS, Math.round(colorCount)));
 }
 
 /**

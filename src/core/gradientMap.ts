@@ -9,7 +9,7 @@ export interface GradientStop {
 }
 
 export const MIN_GRADIENT_STOPS = 2;
-/** Matches the palette limit, so stops can always be copied into it. */
+/** Within the palette limit, so stops can always be copied into it */
 export const MAX_GRADIENT_STOPS = 8;
 
 export const DEFAULT_GRADIENT_STOPS: GradientStop[] = [

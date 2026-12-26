@@ -1,6 +1,6 @@
 import { generateBayerMatrix } from '../algorithms/bayer';
 import { generateBlueNoiseTile } from '../algorithms/blueNoise';
-import { hexToRgb, relativeLuminance, rgbToOklab } from '../color';
+import { hexToRgb, MAX_INKS, relativeLuminance, rgbToOklab } from '../color';
 import type {
   AlgorithmId,
   DitherOptions,
@@ -12,7 +12,7 @@ import type {
 } from '../types';
 
 /** Fixed uniform-array sizes shared by the GLSL sources and the packers. */
-export const MAX_PALETTE_COLORS = 8;
+export const MAX_PALETTE_COLORS = MAX_INKS;
 export const MAX_RISO_LAYERS = 8;
 
 const BAYER_SPREAD = 0.55;
@@ -370,7 +370,7 @@ function holdsPalette(out: PaletteUniforms, colors: RGB[], count: number, sort: 
 }
 
 /**
- * Packs the first 8 colors (an empty palette becomes one black entry).
+ * Packs the first `MAX_PALETTE_COLORS` colors (an empty palette becomes one black entry).
  * `sortDarkToLight` orders them by relative luminance as halftone mode needs.
  */
 export function packPaletteUniforms(
