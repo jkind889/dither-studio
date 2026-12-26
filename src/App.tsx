@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ALGORITHMS, getAlgorithmMeta, runDither } from './core/algorithms';
+import { ALGORITHMS, getAlgorithmMeta } from './core/algorithms';
 import {
   HALFTONE_SHAPES,
-  runShapedHalftoneDither,
   type HalftoneSpotShape,
 } from './core/algorithms/halftoneShapes';
+import { runDitherWithShape } from './core/algorithms/shapedDither';
 import {
   computeVoronoiStipples,
   exportStipplesToSvg,
@@ -29,12 +29,7 @@ import {
   supportsGpuAlgorithm,
   WebGLDitherPipeline,
 } from './core/gpu';
-import {
-  compositeLayers,
-  createSolidBuffer,
-  DEFAULT_LAYERS,
-  type StudioLayer,
-} from './core/layers';
+import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
 import {
   computeVideoTargetDimensions,
   isWebcamSupported,
@@ -60,7 +55,6 @@ import { knockOutColor } from './core/transparency';
 import type {
   AlgorithmId,
   DitherOptions,
-  DitherResult,
   PixelBuffer,
   PreprocessOptions,
   RisoConfig,
@@ -74,6 +68,12 @@ import { PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
 import { ColorField } from './ui/ColorField';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
+import {
+  useFinishedPicture,
+  useStillRender,
+  type StillInput,
+  type StillRender,
+} from './ui/useStillRender';
 import { VideoViewport } from './ui/VideoViewport';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
@@ -132,22 +132,15 @@ function loadImageFile(file: File): Promise<PixelBuffer> {
   });
 }
 
-function runDitherWithShape(
-  source: PixelBuffer,
-  options: DitherOptions,
-  halftoneShape: HalftoneSpotShape,
-): DitherResult {
-  if (options.algorithm === 'halftone' && halftoneShape !== 'circle') {
-    const t0 = performance.now();
-    const res = runShapedHalftoneDither(source, options, halftoneShape);
-    return {
-      buffer: res.buffer,
-      indices: res.indices,
-      palette: options.palette,
-      durationMs: performance.now() - t0,
-    };
-  }
-  return runDither(source, options);
+/** Exports made from the rendered preview, which must be up to date first */
+type PreviewExport = 'png' | 'svg' | 'psd' | 'tsp';
+
+function describeRender({ input, durationMs }: StillRender): string {
+  const name =
+    input.kind === 'risograph'
+      ? `Risograph (${input.config.layers.length} plates)`
+      : getAlgorithmMeta(input.options.algorithm).name;
+  return `${name} · ${durationMs.toFixed(1)}ms`;
 }
 
 export function App() {
@@ -288,138 +281,71 @@ export function App() {
     return applyEnhancements(base, { sharpenAmount, sCurve });
   }, [sourceBuffer, preprocess, sharpenAmount, sCurve]);
 
-  const needsGradient = gradientEnabled || layers.some((l) => l.kind === 'gradient');
-  const gradientMapped = useMemo(
-    () => (needsGradient ? applyGradientMap(toned, gradientStops) : null),
-    [needsGradient, toned, gradientStops],
-  );
   /** What the engines dither */
-  const prepared = gradientEnabled && gradientMapped ? gradientMapped : toned;
+  const prepared = useMemo(
+    () => (gradientEnabled ? applyGradientMap(toned, gradientStops) : toned),
+    [gradientEnabled, toned, gradientStops],
+  );
 
   const paletteRgb = useMemo(
     () => paletteHexes.map(hexToRgb),
     [paletteHexes],
   );
 
-  const resultA = useMemo(
-    () =>
-      mode === 'risograph' || videoSource !== null
-        ? null
-        : runDitherWithShape(
-            prepared,
-            {
-              algorithm: algorithmA,
-              palette: paletteRgb,
-              serpentine,
-              strength,
-              halftoneCellSize,
-              halftoneAngle,
-              useOklab,
-            },
-            halftoneShape,
-          ),
-    [
-      mode,
-      videoSource,
-      prepared,
-      algorithmA,
-      paletteRgb,
+  const isStill = videoSource === null;
+  const isRiso = mode === 'risograph';
+  const ditherOptions = useMemo<Omit<DitherOptions, 'algorithm'>>(
+    () => ({
+      palette: paletteRgb,
       serpentine,
       strength,
       halftoneCellSize,
       halftoneAngle,
       useOklab,
-      halftoneShape,
-    ],
+    }),
+    [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab],
+  );
+  const { pixelScale } = preprocess;
+  const stillBase = useMemo(
+    () => ({ source: prepared, toned, original: sourceBuffer, pixelScale }),
+    [prepared, toned, sourceBuffer, pixelScale],
   );
 
-  const resultB = useMemo(
+  const ditherInputA = useMemo<StillInput | null>(
     () =>
-      mode === 'compare' && videoSource === null
-        ? runDitherWithShape(
-            prepared,
-            {
-              algorithm: algorithmB,
-              palette: paletteRgb,
-              serpentine,
-              strength,
-              halftoneCellSize,
-              halftoneAngle,
-              useOklab,
-            },
+      isStill && !isRiso
+        ? {
+            ...stillBase,
+            kind: 'dither',
+            options: { ...ditherOptions, algorithm: algorithmA },
             halftoneShape,
-          )
+          }
         : null,
-    [
-      mode,
-      videoSource,
-      prepared,
-      algorithmB,
-      paletteRgb,
-      serpentine,
-      strength,
-      halftoneCellSize,
-      halftoneAngle,
-      useOklab,
-      halftoneShape,
-    ],
+    [isStill, isRiso, stillBase, ditherOptions, algorithmA, halftoneShape],
   );
-
-  const risoResult = useMemo(
+  const risoInput = useMemo<StillInput | null>(
+    () => (isStill && isRiso ? { ...stillBase, kind: 'risograph', config: riso } : null),
+    [isStill, isRiso, stillBase, riso],
+  );
+  const inputB = useMemo<StillInput | null>(
     () =>
-      mode === 'risograph' && videoSource === null
-        ? runRisographSeparation(prepared, riso)
+      isStill && mode === 'compare'
+        ? {
+            ...stillBase,
+            kind: 'dither',
+            options: { ...ditherOptions, algorithm: algorithmB },
+            halftoneShape,
+          }
         : null,
-    [mode, videoSource, prepared, riso],
+    [isStill, mode, stillBase, ditherOptions, algorithmB, halftoneShape],
   );
 
-  const needsPhotoLayer = layers.some((l) => l.kind === 'photo');
-  /** The unadjusted source on the dither's own pixel grid */
-  const photoLayer = useMemo(
-    () =>
-      needsPhotoLayer
-        ? preprocessBuffer(sourceBuffer, {
-            pixelScale: preprocess.pixelScale,
-            brightness: 0,
-            contrast: 0,
-            gamma: 1,
-            grayscale: false,
-          })
-        : null,
-    [needsPhotoLayer, sourceBuffer, preprocess.pixelScale],
-  );
-
-  /** Turns an engine's output into the finished picture: transparent ink first, then layers. */
-  const finish = useCallback(
-    (output: PixelBuffer, isRiso: boolean): PixelBuffer => {
-      const { width, height } = output;
-      const ink = isRiso || transparentInk === null ? undefined : paletteRgb[transparentInk];
-      const own = ink ? knockOutColor(output, ink) : output;
-      return compositeLayers(
-        width,
-        height,
-        layers.flatMap((layer) => {
-          const buffer =
-            layer.kind === 'dither'
-              ? own
-              : layer.kind === 'photo'
-                ? photoLayer
-                : layer.kind === 'gradient'
-                  ? gradientMapped
-                  : createSolidBuffer(width, height, hexToRgb(layer.hex));
-          return buffer ? [{ ...layer, buffer }] : [];
-        }),
-      );
-    },
-    [transparentInk, paletteRgb, layers, photoLayer, gradientMapped],
-  );
-
-  const finalA = useMemo(() => resultA && finish(resultA.buffer, false), [resultA, finish]);
-  const finalB = useMemo(() => resultB && finish(resultB.buffer, false), [resultB, finish]);
-  const finalRiso = useMemo(
-    () => risoResult && finish(risoResult.buffer, true),
-    [risoResult, finish],
-  );
+  /** The single, left (A) or Risograph preview: the one that exports are made from */
+  const main = useStillRender(ditherInputA ?? risoInput);
+  const second = useStillRender(inputB);
+  const mainPicture = useFinishedPicture(main.shown, layers, gradientStops, transparentInk);
+  const secondPicture = useFinishedPicture(second.shown, layers, gradientStops, transparentInk);
+  const [queuedExport, setQueuedExport] = useState<PreviewExport | null>(null);
 
   const replacePalette = useCallback((hexes: string[], id = 'custom') => {
     setPaletteHexes(hexes);
@@ -741,10 +667,9 @@ export function App() {
       );
       return;
     }
-    const target = mode === 'risograph' ? finalRiso : finalA;
-    if (!target) return;
+    if (!mainPicture) return;
     exportBufferToPng(
-      target,
+      mainPicture,
       Math.max(1, preprocess.pixelScale),
       `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`,
     );
@@ -783,8 +708,9 @@ export function App() {
       );
       return;
     }
-    if (!resultA) return;
-    const bytes = exportDitherToPsd(resultA, toned, { splitInkLayers: true });
+    const result = main.shown?.dither;
+    if (!result) return;
+    const bytes = exportDitherToPsd(result, toned, { splitInkLayers: true });
     triggerDownload(
       new Blob([bytes.buffer as ArrayBuffer], { type: 'image/vnd.adobe.photoshop' }),
       `dither-${algorithmA}.psd`,
@@ -803,10 +729,11 @@ export function App() {
       );
       return;
     }
-    if (!resultA) return;
+    const result = main.shown?.dither;
+    if (!result) return;
     if (algorithmA === 'voronoi-stipple') {
       const stipples =
-        resultA.stipples ?? computeVoronoiStipples(prepared, { strength });
+        result.stipples ?? computeVoronoiStipples(prepared, { strength });
       const { ink, paper } = selectStippleInkAndPaper(paletteRgb);
       const svg = exportStipplesToSvg(
         stipples,
@@ -820,7 +747,7 @@ export function App() {
       );
       return;
     }
-    const svg = exportDitherToSvg(resultA, scale);
+    const svg = exportDitherToSvg(result, scale);
     triggerDownload(
       new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
       `dither-${algorithmA}.svg`,
@@ -828,9 +755,10 @@ export function App() {
   };
 
   const handleExportTspSvg = () => {
-    if (!resultA) return;
+    const result = main.shown?.dither;
+    if (!result) return;
     const stipples =
-      resultA.stipples ?? computeVoronoiStipples(prepared, { strength });
+      result.stipples ?? computeVoronoiStipples(prepared, { strength });
     const tour = solveStippleTsp(stipples);
     const { ink, paper } = selectStippleInkAndPaper(paletteRgb);
     const svg = exportTspToSvg(
@@ -844,6 +772,27 @@ export function App() {
       'dither-tsp-single-line.svg',
     );
   };
+
+  const runExport = (kind: PreviewExport) => {
+    if (kind === 'png') handleExportPng();
+    else if (kind === 'svg') handleExportSvg();
+    else if (kind === 'psd') handleExportPsd();
+    else handleExportTspSvg();
+  };
+
+  /** Exports now, or as soon as the preview has caught up with the settings. */
+  const requestExport = (kind: PreviewExport) => {
+    if (main.isCurrent) runExport(kind);
+    else setQueuedExport(kind);
+  };
+
+  // Runs after every render, because the export has to see that render's picture and settings.
+  useEffect(() => {
+    if (!queuedExport) return;
+    if (isStill && !main.isCurrent && !main.error) return;
+    setQueuedExport(null);
+    if (isStill && main.isCurrent) runExport(queuedExport);
+  });
 
   const handleExportRisoPlates = () => {
     if (isExportingPlatesRef.current) return;
@@ -917,17 +866,19 @@ export function App() {
 
   const activeDurationMs = videoSource
     ? videoMetrics?.frameTimeMs ?? 0
-    : mode === 'risograph'
-      ? risoResult?.durationMs ?? 0
-      : resultA?.durationMs ?? 0;
+    : main.shown?.durationMs ?? 0;
 
   const activeWidth = videoSource ? videoMetrics?.width ?? 0 : prepared.width;
   const activeHeight = videoSource ? videoMetrics?.height ?? 0 : prepared.height;
 
+  /** Belongs to the render on screen, so both change together when the image does. */
+  const original = main.shown?.input.original ?? sourceBuffer;
+  const renderError = main.error ?? second.error;
+
   /** Every preview on screen shares one frame size, so pictures line up for comparison. */
   const frame = {
-    width: prepared.width,
-    height: prepared.height,
+    width: main.shown?.buffer.width ?? prepared.width,
+    height: main.shown?.buffer.height ?? prepared.height,
     zoom,
     panels: (mode === 'compare' ? 2 : 1) + (showOriginal ? 1 : 0),
   };
@@ -952,7 +903,10 @@ export function App() {
                   ? 'Compare mode is for still images'
                   : undefined
               }
-              onClick={() => setMode(m)}
+              onClick={() => {
+                setQueuedExport(null);
+                setMode(m);
+              }}
             >
               {m}
             </button>
@@ -960,7 +914,12 @@ export function App() {
         </div>
 
         <div className="topbar-actions">
-          <button type="button" className="btn" onClick={handleExportPng}>
+          <button
+            type="button"
+            className="btn"
+            disabled={queuedExport !== null}
+            onClick={() => requestExport('png')}
+          >
             Export PNG
           </button>
           {videoSource ? (
@@ -999,14 +958,16 @@ export function App() {
                     ? 'Export multi-layer Adobe Photoshop .PSD (Paper + Multiply ink plates)'
                     : 'Export layered Adobe Photoshop .PSD with per-ink layers'
                 }
-                onClick={handleExportPsd}
+                disabled={queuedExport !== null}
+                onClick={() => requestExport('psd')}
               >
                 Export PSD
               </button>
               <button
                 type="button"
                 className="btn primary"
-                onClick={handleExportSvg}
+                disabled={queuedExport !== null}
+                onClick={() => requestExport('svg')}
                 title={
                   mode === 'risograph'
                     ? 'Export combined multiply-blended Risograph SVG'
@@ -1074,6 +1035,11 @@ export function App() {
             </button>
           </div>
           {mediaNotice ? <p className="hint" style={{ color: 'var(--accent)' }}>{mediaNotice}</p> : null}
+          {renderError ? (
+            <p className="hint" style={{ color: 'var(--accent)' }}>
+              Could not render the preview: {renderError}
+            </p>
+          ) : null}
           <input
             ref={fileInputRef}
             type="file"
@@ -1208,7 +1174,8 @@ export function App() {
                   type="button"
                   className="btn"
                   title="Connect stipple dots into one continuous crossing-free TSP pen-plotter SVG path"
-                  onClick={handleExportTspSvg}
+                  disabled={queuedExport !== null}
+                  onClick={() => requestExport('tsp')}
                 >
                   Export TSP Single-Line SVG
                 </button>
@@ -1502,7 +1469,7 @@ export function App() {
             />
             <span>Recolor tones before dithering</span>
           </label>
-          {needsGradient ? (
+          {gradientEnabled || layers.some((l) => l.kind === 'gradient') ? (
             <GradientEditor
               stops={gradientStops}
               onChange={setGradientStops}
@@ -1681,6 +1648,12 @@ export function App() {
             {videoSource && videoMetrics
               ? ` · ${videoMetrics.backend.toUpperCase()} · ${Math.round(videoMetrics.fps)} FPS`
               : ''}
+            <span
+              className={`render-status ${main.isCurrent && second.isCurrent ? '' : 'is-busy'}`}
+            >
+              {' '}
+              · Rendering
+            </span>
           </span>
 
           {!videoSource && mode !== 'compare' ? (
@@ -1764,45 +1737,36 @@ export function App() {
             <div className="preview-row">
               {showOriginal ? (
                 <PixelCanvas
-                  buffer={sourceBuffer}
+                  buffer={original}
                   frame={frame}
-                  label={`Original · ${sourceBuffer.width}×${sourceBuffer.height}`}
+                  label={`Original · ${original.width}×${original.height}`}
                   smooth
                 />
               ) : null}
 
-              {mode === 'single' && resultA && finalA ? (
+              {mode !== 'compare' && main.shown && mainPicture ? (
                 <WipeCanvas
-                  original={toned}
-                  processed={finalA}
+                  original={main.shown.input.toned}
+                  processed={mainPicture}
                   wipePercent={wipePercent}
                   frame={frame}
-                  label={`${getAlgorithmMeta(algorithmA).name} · ${resultA.durationMs.toFixed(1)}ms`}
+                  label={describeRender(main.shown)}
                 />
-              ) : null}
-
-              {mode === 'compare' && resultA && resultB && finalA && finalB ? (
-                <>
-                  <PixelCanvas
-                    buffer={finalA}
-                    frame={frame}
-                    label={`A · ${getAlgorithmMeta(algorithmA).name} (${resultA.durationMs.toFixed(1)}ms)`}
-                  />
-                  <PixelCanvas
-                    buffer={finalB}
-                    frame={frame}
-                    label={`B · ${getAlgorithmMeta(algorithmB).name} (${resultB.durationMs.toFixed(1)}ms)`}
-                  />
-                </>
-              ) : null}
-
-              {mode === 'risograph' && risoResult && finalRiso ? (
-                <WipeCanvas
-                  original={toned}
-                  processed={finalRiso}
-                  wipePercent={wipePercent}
+              ) : (
+                <PixelCanvas
+                  buffer={mainPicture}
                   frame={frame}
-                  label={`Risograph (${riso.layers.length} plates) · ${risoResult.durationMs.toFixed(1)}ms`}
+                  label={`${mode === 'compare' ? 'A · ' : ''}${
+                    main.shown ? describeRender(main.shown) : 'Rendering'
+                  }`}
+                />
+              )}
+
+              {mode === 'compare' ? (
+                <PixelCanvas
+                  buffer={secondPicture}
+                  frame={frame}
+                  label={`B · ${second.shown ? describeRender(second.shown) : 'Rendering'}`}
                 />
               ) : null}
             </div>

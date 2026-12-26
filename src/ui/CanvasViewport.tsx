@@ -25,8 +25,8 @@ function getFrameStyle({ width, height, zoom, panels }: PreviewFrame): CSSProper
   };
 }
 
-function paint(canvas: HTMLCanvasElement | null, buffer: PixelBuffer): void {
-  if (!canvas) return;
+function paint(canvas: HTMLCanvasElement | null, buffer: PixelBuffer | null): void {
+  if (!canvas || !buffer) return;
   canvas.width = buffer.width;
   canvas.height = buffer.height;
   canvas
@@ -39,7 +39,8 @@ function paint(canvas: HTMLCanvasElement | null, buffer: PixelBuffer): void {
 }
 
 interface PixelCanvasProps {
-  buffer: PixelBuffer;
+  /** Null leaves the frame empty until the first render is ready. */
+  buffer: PixelBuffer | null;
   frame: PreviewFrame;
   label: string;
   /** For photographs, whose pixels need not stay crisp when resized */

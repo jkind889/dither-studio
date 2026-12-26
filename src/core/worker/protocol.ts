@@ -1,4 +1,5 @@
-import { runDither } from '../algorithms';
+import type { HalftoneSpotShape } from '../algorithms/halftoneShapes';
+import { runDitherWithShape } from '../algorithms/shapedDither';
 import { runRisographSeparation } from '../risograph';
 import type { DitherOptions, DitherResult, PixelBuffer, RisoConfig } from '../types';
 
@@ -8,7 +9,14 @@ export interface RisographResult {
 }
 
 export type WorkerRequest =
-  | { id: number; kind: 'dither'; source: PixelBuffer; options: DitherOptions }
+  | {
+      id: number;
+      kind: 'dither';
+      source: PixelBuffer;
+      options: DitherOptions;
+      /** Spot shape for the halftone engine, round if left out */
+      halftoneShape?: HalftoneSpotShape;
+    }
   | { id: number; kind: 'risograph'; source: PixelBuffer; config: RisoConfig };
 
 /** Answers the request with the same `id`. */
@@ -26,7 +34,12 @@ export function executeWorkerRequest(req: WorkerRequest): WorkerResponse {
   try {
     switch (req.kind) {
       case 'dither':
-        return { id, ok: true, kind: 'dither', result: runDither(req.source, req.options) };
+        return {
+          id,
+          ok: true,
+          kind: 'dither',
+          result: runDitherWithShape(req.source, req.options, req.halftoneShape),
+        };
       case 'risograph':
         return {
           id,

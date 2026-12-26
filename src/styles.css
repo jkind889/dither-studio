@@ -590,6 +590,16 @@ input[type='checkbox']:checked {
   gap: 12px;
 }
 
+.render-status {
+  opacity: 0;
+}
+
+/* Quick renders finish within the delay, so the label only appears for slow ones. */
+.render-status.is-busy {
+  opacity: 1;
+  transition: opacity 0s 0.2s;
+}
+
 .canvas-stage {
   flex: 1;
   overflow: auto;

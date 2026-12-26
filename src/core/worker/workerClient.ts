@@ -1,3 +1,4 @@
+import type { HalftoneSpotShape } from '../algorithms/halftoneShapes';
 import type { DitherOptions, DitherResult, PixelBuffer, RisoConfig } from '../types';
 import {
   executeWorkerRequest,
@@ -38,7 +39,7 @@ function settle(job: Job, response: WorkerResponse): void {
  *
  * Requesting on every slider step replaces each render before it is shown, so
  * the image only changes once the slider rests. For a live preview, wait for
- * each render before requesting the next.
+ * each render before requesting the next, as `LatestRenderer` does.
  *
  * In React, create the client in an effect and dispose it in that effect's
  * cleanup. A disposed client cannot be reused, and in development StrictMode
@@ -54,7 +55,7 @@ export class DitherWorkerClient {
   private readonly waiting = new Map<string, Job>();
 
   /**
-   * Resolves to what `runDither` returns, or to `null` once a newer request
+   * Resolves to what `runDitherWithShape` returns, or to `null` once a newer request
    * replaces this one or the client is disposed. Rejects if the algorithm throws.
    * `source` stays usable, but must not be modified until the promise settles.
    */
@@ -62,8 +63,15 @@ export class DitherWorkerClient {
     source: PixelBuffer,
     options: DitherOptions,
     channel = 'dither',
+    halftoneShape?: HalftoneSpotShape,
   ): Promise<DitherResult | null> {
-    const request: WorkerRequest = { id: this.nextId++, kind: 'dither', source, options };
+    const request: WorkerRequest = {
+      id: this.nextId++,
+      kind: 'dither',
+      source,
+      options,
+      ...(halftoneShape ? { halftoneShape } : {}),
+    };
     const response = await this.enqueue(request, channel);
     return response?.kind === 'dither' ? response.result : null;
   }

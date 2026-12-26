@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ALGORITHMS, runDither } from '../src/core/algorithms';
+import { HALFTONE_SHAPES, runShapedHalftoneDither } from '../src/core/algorithms/halftoneShapes';
 import { hexToRgb } from '../src/core/color';
 import { DEFAULT_RISO_CONFIG, runRisographSeparation } from '../src/core/risograph';
 import { generateSample } from '../src/core/samples';
@@ -160,6 +161,15 @@ describe('executeWorkerRequest', () => {
     expect(SOURCE.data).toEqual(before);
   });
 
+  it.each(HALFTONE_SHAPES.map(({ id }) => id))('renders %s halftone spots', (halftoneShape) => {
+    const options = makeOptions({ algorithm: 'halftone' });
+    const result = resultOf(
+      executeWorkerRequest({ id: 1, kind: 'dither', source: SOURCE, options, halftoneShape }),
+    );
+    const { buffer, indices } = runShapedHalftoneDither(SOURCE, options, halftoneShape);
+    expect(image(result)).toEqual({ buffer, indices, palette: PALETTE });
+  });
+
   it('keeps the vector dots of a stipple render', () => {
     const response = executeWorkerRequest({
       id: 1,
@@ -278,6 +288,15 @@ describe('DitherWorkerClient on a worker', () => {
     expect(await peek(pending)).toBe(PENDING);
     FakeWorker.only.finishJob();
     expect(image(await pending)).toStrictEqual(image(render.direct()));
+  });
+
+  it('passes the halftone spot shape on to the worker', async () => {
+    const client = new DitherWorkerClient();
+    const options = makeOptions({ algorithm: 'halftone' });
+    const promise = client.runDitherAsync(SOURCE, options, 'main', 'line');
+    FakeWorker.only.finishJob();
+    const direct = runShapedHalftoneDither(SOURCE, options, 'line');
+    expect((await promise)?.buffer).toEqual(direct.buffer);
   });
 
   it('resolves Risograph to the same result as runRisographSeparation', async () => {

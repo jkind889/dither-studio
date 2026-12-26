@@ -20,6 +20,28 @@ export function preprocessBuffer(
   const contrastFactor =
     (259 * (options.contrast + 255)) / (255 * (259 - options.contrast));
   const invGamma = 1 / Math.max(0.1, options.gamma);
+  /** Brightness + contrast, then gamma */
+  const adjust = (v: number): number => {
+    const lit = contrastFactor * (v + options.brightness - 128) + 128;
+    return Math.pow(Math.max(0, Math.min(255, lit)) / 255, invGamma) * 255;
+  };
+
+  // Without averaging, channels are whole bytes, so each of the 256 is only computed once.
+  if (scale === 1) {
+    const lut = Float64Array.from({ length: 256 }, (_, v) => adjust(v));
+    const { data } = source;
+    for (let p = 0; p < out.length; p += 4) {
+      let r = lut[data[p]!]!;
+      let g = lut[data[p + 1]!]!;
+      let b = lut[data[p + 2]!]!;
+      if (options.grayscale) r = g = b = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      out[p] = clampByte(r);
+      out[p + 1] = clampByte(g);
+      out[p + 2] = clampByte(b);
+      out[p + 3] = data[p + 3]!;
+    }
+    return { width: outW, height: outH, data: out };
+  }
 
   for (let y = 0; y < outH; y++) {
     for (let x = 0; x < outW; x++) {
@@ -43,20 +65,10 @@ export function preprocessBuffer(
         }
       }
 
-      let r = rSum / count;
-      let g = gSum / count;
-      let b = bSum / count;
+      let r = adjust(rSum / count);
+      let g = adjust(gSum / count);
+      let b = adjust(bSum / count);
       const a = aSum / count;
-
-      // Brightness + Contrast
-      r = contrastFactor * (r + options.brightness - 128) + 128;
-      g = contrastFactor * (g + options.brightness - 128) + 128;
-      b = contrastFactor * (b + options.brightness - 128) + 128;
-
-      // Gamma
-      r = Math.pow(Math.max(0, Math.min(255, r)) / 255, invGamma) * 255;
-      g = Math.pow(Math.max(0, Math.min(255, g)) / 255, invGamma) * 255;
-      b = Math.pow(Math.max(0, Math.min(255, b)) / 255, invGamma) * 255;
 
       if (options.grayscale) {
         const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
