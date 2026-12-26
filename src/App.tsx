@@ -1169,7 +1169,7 @@ export function App() {
 
               <div className="swatch-row">
                 {paletteHexes.map((hex, i) => (
-                  <div className="swatch-item" key={`${i}-${hex}`}>
+                  <div className="swatch-item" key={i}>
                     <input
                       type="color"
                       value={hex}
