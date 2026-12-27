@@ -10,6 +10,8 @@ export function halftoneSpotThreshold(
   y: number,
   cellSize: number,
   angleDeg: number,
+  /** Slides the screen along both of its axes, in cells */
+  phase = 0,
 ): number {
   const rad = (angleDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
@@ -19,8 +21,8 @@ export function halftoneSpotThreshold(
   const ry = x * sin + y * cos;
 
   // Map into cell coordinates [-1, 1]
-  const u = (((rx / cellSize) % 1) + 1) % 1;
-  const v = (((ry / cellSize) % 1) + 1) % 1;
+  const u = (((rx / cellSize + phase) % 1) + 1) % 1;
+  const v = (((ry / cellSize + phase) % 1) + 1) % 1;
   const cx = u * 2 - 1;
   const cy = v * 2 - 1;
 
@@ -63,7 +65,7 @@ export function runHalftoneDither(
       if (lum >= 1) {
         pick = lightest;
       } else {
-        const threshold = halftoneSpotThreshold(x, y, cellSize, angle);
+        const threshold = halftoneSpotThreshold(x, y, cellSize, angle, options.patternPhase);
         const scaled = lum * levels;
         const base = Math.min(levels - 1, Math.floor(scaled));
         const frac = scaled - base;

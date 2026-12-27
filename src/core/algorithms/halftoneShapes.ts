@@ -62,10 +62,12 @@ export function evaluateHalftoneSpot(
   cellSize: number,
   angleDeg: number,
   shape: HalftoneSpotShape,
+  /** Slides the screen along both of its axes, in cells */
+  phase = 0,
 ): number {
   // Delegate rather than re-derive, so parity holds to the last bit
   if (shape === 'circle') {
-    return halftoneSpotThreshold(x, y, cellSize, angleDeg);
+    return halftoneSpotThreshold(x, y, cellSize, angleDeg, phase);
   }
 
   const rad = (angleDeg * Math.PI) / 180;
@@ -75,8 +77,8 @@ export function evaluateHalftoneSpot(
   const ry = x * sin + y * cos;
 
   // Same cell mapping as halftoneSpotThreshold: coordinates in [-1, 1)
-  const cx = ((((rx / cellSize) % 1) + 1) % 1) * 2 - 1;
-  const cy = ((((ry / cellSize) % 1) + 1) % 1) * 2 - 1;
+  const cx = ((((rx / cellSize + phase) % 1) + 1) % 1) * 2 - 1;
+  const cy = ((((ry / cellSize + phase) % 1) + 1) % 1) * 2 - 1;
 
   let value: number;
   switch (shape) {
@@ -135,7 +137,14 @@ export function runShapedHalftoneDither(
       if (lum >= 1) {
         pick = lightest;
       } else {
-        const threshold = evaluateHalftoneSpot(x, y, cellSize, angle, shape);
+        const threshold = evaluateHalftoneSpot(
+          x,
+          y,
+          cellSize,
+          angle,
+          shape,
+          options.patternPhase,
+        );
         const scaled = lum * levels;
         const base = Math.min(levels - 1, Math.floor(scaled));
         const frac = scaled - base;

@@ -60,6 +60,42 @@ export function PixelCanvas({ buffer, frame, label, smooth }: PixelCanvasProps) 
   );
 }
 
+interface LoopCanvasProps {
+  /** At least one frame, all of one size */
+  frames: PixelBuffer[];
+  /** Length of one turn */
+  seconds: number;
+  frame: PreviewFrame;
+  label: string;
+}
+
+/** Plays frames in an endless loop. */
+export function LoopCanvas({ frames, seconds, frame, label }: LoopCanvasProps) {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    let shown = -1;
+    let request = 0;
+    const tick = (now: number) => {
+      // Taken from the clock, not counted, so a busy page skips frames instead of slowing down.
+      const turn = (now / 1000 / seconds) % 1;
+      const next = Math.min(frames.length - 1, Math.floor(turn * frames.length));
+      if (next !== shown) paint(ref.current, frames[next]!);
+      shown = next;
+      request = requestAnimationFrame(tick);
+    };
+    request = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(request);
+  }, [frames, seconds]);
+
+  return (
+    <div className="canvas-frame shows-alpha" style={getFrameStyle(frame)}>
+      <canvas ref={ref} role="img" aria-label={label} />
+      <div className="canvas-badge">{label}</div>
+    </div>
+  );
+}
+
 interface WipeCanvasProps {
   original: PixelBuffer;
   processed: PixelBuffer;

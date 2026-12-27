@@ -67,6 +67,7 @@ import {
 import { preprocessBuffer } from './core/preprocess';
 import { extractOklabPalette } from './core/quantize';
 import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
+import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
 import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
 import { knockOutColor } from './core/transparency';
@@ -82,12 +83,15 @@ import {
   CanvasVideoRecorder,
   isWebMRecordingSupported,
 } from './core/videoExport';
-import { PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
+import { encodeLoopGifAsync } from './core/worker/loopGif';
+import { LoopCanvas, PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
 import { ColorField } from './ui/ColorField';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
+import { MotionPanel } from './ui/MotionPanel';
 import { RenameField } from './ui/RenameField';
 import { usePaletteBook } from './ui/usePaletteBook';
+import { useLoopRender, type LoopInput } from './ui/useLoopRender';
 import {
   useFinishedPicture,
   useStillRender,
@@ -368,6 +372,20 @@ export function App() {
   const second = useStillRender(inputB);
   const mainPicture = useFinishedPicture(main.shown, layers, gradientStops, transparentInk);
   const secondPicture = useFinishedPicture(second.shown, layers, gradientStops, transparentInk);
+  const [motion, setMotion] = useState<LoopMotion | null>(null);
+  const [loopSeconds, setLoopSeconds] = useState(2);
+  const [isSavingLoop, setIsSavingLoop] = useState(false);
+  const loopInput = useMemo<LoopInput | null>(
+    () =>
+      mode === 'single' &&
+      motion &&
+      supportsMotion(motion, algorithmA) &&
+      ditherInputA?.kind === 'dither'
+        ? { still: ditherInputA, motion, gradientStops, layers, transparentInk }
+        : null,
+    [mode, motion, algorithmA, ditherInputA, gradientStops, layers, transparentInk],
+  );
+  const loopRender = useLoopRender(loopInput);
   const [queuedExport, setQueuedExport] = useState<PreviewExport | null>(null);
 
   /** Switches to other colors. The palette in use stays in the menu. */
@@ -829,6 +847,28 @@ export function App() {
     setQueuedExport(null);
     if (isStill && main.isCurrent) runExport(queuedExport);
   });
+
+  const handleExportLoop = async () => {
+    const { loop } = loopRender;
+    if (!loop || !motion) return;
+    setMediaNotice(null);
+    setIsSavingLoop(true);
+    try {
+      const bytes = await encodeLoopGifAsync({
+        frames: loop.frames,
+        delayMs: (loopSeconds * 1000) / LOOP_FRAME_COUNT,
+        scale: Math.max(1, pixelScale),
+      });
+      triggerDownload(
+        new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }),
+        `dither-${algorithmA}-${motion}.gif`,
+      );
+    } catch (err) {
+      setMediaNotice(err instanceof Error ? err.message : 'GIF export failed');
+    } finally {
+      setIsSavingLoop(false);
+    }
+  };
 
   const handleExportRisoPlates = () => {
     if (isExportingPlatesRef.current) return;
@@ -1589,7 +1629,10 @@ export function App() {
             <input
               type="checkbox"
               checked={gradientEnabled}
-              onChange={(e) => setGradientEnabled(e.target.checked)}
+              onChange={(e) => {
+                setGradientEnabled(e.target.checked);
+                if (!e.target.checked && motion === 'gradient') setMotion(null);
+              }}
             />
             <span>Recolor tones before dithering</span>
           </label>
@@ -1627,6 +1670,29 @@ export function App() {
             </>
           )}
         </section>
+
+        {mode === 'single' && isStill ? (
+          <section className="section">
+            <div className="section-header">
+              <span>Motion</span>
+              <span>{loopInput ? 'Loop' : 'Off'}</span>
+            </div>
+            <MotionPanel
+              motion={motion}
+              onMotionChange={(next) => {
+                setMotion(next);
+                if (next === 'gradient') setGradientEnabled(true);
+              }}
+              algorithm={algorithmA}
+              seconds={loopSeconds}
+              onSecondsChange={setLoopSeconds}
+              render={loopRender}
+              isExporting={isSavingLoop}
+              onExport={() => void handleExportLoop()}
+              hasTransparentInk={transparentInk !== null}
+            />
+          </section>
+        ) : null}
 
         <section className="section">
           <div className="section-header">
@@ -1872,7 +1938,14 @@ export function App() {
                 />
               ) : null}
 
-              {mode !== 'compare' && main.shown && mainPicture ? (
+              {loopRender.loop && wipePercent === 0 ? (
+                <LoopCanvas
+                  frames={loopRender.loop.frames}
+                  seconds={loopSeconds}
+                  frame={frame}
+                  label={`${getAlgorithmMeta(algorithmA).name} · Loop`}
+                />
+              ) : mode !== 'compare' && main.shown && mainPicture ? (
                 <WipeCanvas
                   original={main.shown.input.toned}
                   processed={mainPicture}

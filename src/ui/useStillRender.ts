@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HalftoneSpotShape } from '../core/algorithms/halftoneShapes';
-import { hexToRgb } from '../core/color';
+import { finishPicture } from '../core/finishPicture';
 import { applyGradientMap, type GradientStop } from '../core/gradientMap';
-import { compositeLayers, createSolidBuffer, type StudioLayer } from '../core/layers';
+import type { StudioLayer } from '../core/layers';
 import { preprocessBuffer } from '../core/preprocess';
-import { knockOutColor } from '../core/transparency';
 import type { DitherOptions, DitherResult, PixelBuffer, RisoConfig } from '../core/types';
 import { DitherWorkerClient, LatestRenderer } from '../core/worker';
 
@@ -93,9 +92,23 @@ export function useStillRender(input: StillInput | null): StillRenderState {
   };
 }
 
+/** The unadjusted picture on the dither's own pixel grid */
+export function preparePhotoLayer({
+  original,
+  pixelScale,
+}: Pick<StillInput, 'original' | 'pixelScale'>): PixelBuffer {
+  return preprocessBuffer(original, {
+    pixelScale,
+    brightness: 0,
+    contrast: 0,
+    gamma: 1,
+    grayscale: false,
+  });
+}
+
 /**
- * Turns an engine's output into the finished picture: transparent ink first, then layers. Photo
- * and gradient layers come from the render's own settings, so they always match its size.
+ * Finishes a render with transparency and layers. Photo and gradient layers come from the
+ * render's own settings, so they always match its size.
  */
 export function useFinishedPicture(
   render: StillRender | null,
@@ -111,16 +124,7 @@ export function useFinishedPicture(
   const hasGradient = layers.some((l) => l.kind === 'gradient');
 
   const photo = useMemo(
-    () =>
-      original && hasPhoto
-        ? preprocessBuffer(original, {
-            pixelScale,
-            brightness: 0,
-            contrast: 0,
-            gamma: 1,
-            grayscale: false,
-          })
-        : null,
+    () => (original && hasPhoto ? preparePhotoLayer({ original, pixelScale }) : null),
     [original, pixelScale, hasPhoto],
   );
   const gradient = useMemo(
@@ -130,23 +134,8 @@ export function useFinishedPicture(
 
   return useMemo(() => {
     if (!render) return null;
-    const { width, height } = render.buffer;
-    const ink = transparentInk === null ? undefined : render.dither?.palette[transparentInk];
-    const own = ink ? knockOutColor(render.buffer, ink) : render.buffer;
-    return compositeLayers(
-      width,
-      height,
-      layers.flatMap((layer) => {
-        const buffer =
-          layer.kind === 'dither'
-            ? own
-            : layer.kind === 'photo'
-              ? photo
-              : layer.kind === 'gradient'
-                ? gradient
-                : createSolidBuffer(width, height, hexToRgb(layer.hex));
-        return buffer ? [{ ...layer, buffer }] : [];
-      }),
-    );
+    const transparent =
+      transparentInk === null ? undefined : render.dither?.palette[transparentInk];
+    return finishPicture(render.buffer, { layers, transparent, photo, gradient });
   }, [render, layers, transparentInk, photo, gradient]);
 }

@@ -85,6 +85,11 @@ export interface DitherOptions {
   halftoneAngle: number;
   /** Use OKLab perceptual matching instead of Euclidean sRGB */
   useOklab: boolean;
+  /**
+   * How far Bayer and halftone patterns have slid, in repeats of the pattern (default 0). Whole
+   * numbers look the same as 0. Only the CPU engines read it.
+   */
+  patternPhase?: number;
 }
 
 export interface RisoInkLayer {

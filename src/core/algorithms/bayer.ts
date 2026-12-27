@@ -58,13 +58,14 @@ export function runBayerDither(
   const matrix = getBayerMatrix(size);
   const compiled = compilePalette(options.palette);
   const spread = 255 * 0.55 * options.strength;
+  const slide = Math.floor((options.patternPhase ?? 0) * size);
 
   for (let y = 0; y < height; y++) {
     const my = (y % size) * size;
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
       const p = i * 4;
-      const offset = matrix[my + (x % size)]! * spread;
+      const offset = matrix[my + ((x + slide) % size)]! * spread;
 
       const idx = findNearestColorIndex(
         data[p]! + offset,

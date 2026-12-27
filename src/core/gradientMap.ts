@@ -64,12 +64,16 @@ export function sampleGradient(stops: GradientStop[], tone: number): RGB {
 /**
  * 256 RGB triples, one per 8-bit gray level. Each level is placed on the gradient by its OKLab
  * lightness, the scale the stops are blended on, so black to white leaves grays unchanged.
+ *
+ * `turn` moves the tones along the gradient, there and back once per whole number. Running it
+ * backwards on the way home avoids a hard jump from the last stop to the first.
  */
-export function buildGradientLut(stops: GradientStop[]): Uint8Array {
+export function buildGradientLut(stops: GradientStop[], turn = 0): Uint8Array {
   const sample = createSampler(stops);
   const lut = new Uint8Array(256 * 3);
   for (let i = 0; i < 256; i++) {
-    const { r, g, b } = sample(rgbToOklab({ r: i, g: i, b: i }).L);
+    const along = (rgbToOklab({ r: i, g: i, b: i }).L + 2 * turn) % 2;
+    const { r, g, b } = sample(along > 1 ? 2 - along : along);
     lut[i * 3] = r;
     lut[i * 3 + 1] = g;
     lut[i * 3 + 2] = b;
@@ -78,8 +82,12 @@ export function buildGradientLut(stops: GradientStop[]): Uint8Array {
 }
 
 /** Recolors every pixel by its luminance. Alpha is kept. */
-export function applyGradientMap(source: PixelBuffer, stops: GradientStop[]): PixelBuffer {
-  const lut = buildGradientLut(stops);
+export function applyGradientMap(
+  source: PixelBuffer,
+  stops: GradientStop[],
+  turn = 0,
+): PixelBuffer {
+  const lut = buildGradientLut(stops, turn);
   const { width, height, data } = source;
   const out = new Uint8ClampedArray(data.length);
   for (let p = 0; p < data.length; p += 4) {
