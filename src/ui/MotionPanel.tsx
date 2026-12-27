@@ -52,7 +52,7 @@ export function MotionPanel({
         <p className="hint">
           {isPossible
             ? LOOP_MOTIONS.find((m) => m.id === motion)!.summary
-            : 'This engine has no repeating pattern to slide. Try Halftone or Bayer.'}
+            : 'This engine has no repeating pattern to slide. Try Halftone, Bayer or Painted Pattern.'}
         </p>
       ) : null}
 

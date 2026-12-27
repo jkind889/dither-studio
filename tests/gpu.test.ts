@@ -46,6 +46,7 @@ const GPU_SUPPORT: Record<AlgorithmId, boolean> = {
   'bayer-8': true,
   'blue-noise': true,
   halftone: true,
+  pattern: false,
   atkinson: false,
   'floyd-steinberg': false,
   stucki: false,

@@ -25,7 +25,7 @@ function getFrameStyle({ width, height, zoom, panels }: PreviewFrame): CSSProper
   };
 }
 
-function paint(canvas: HTMLCanvasElement | null, buffer: PixelBuffer | null): void {
+export function paint(canvas: HTMLCanvasElement | null, buffer: PixelBuffer | null): void {
   if (!canvas || !buffer) return;
   canvas.width = buffer.width;
   canvas.height = buffer.height;

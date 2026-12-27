@@ -52,10 +52,19 @@ export function runBayerDither(
   size: 2 | 4 | 8,
   options: DitherOptions,
 ): { buffer: PixelBuffer; indices: Uint8Array } {
+  return runMatrixDither(source, getBayerMatrix(size), size, options);
+}
+
+/** Dithers with any size x size grid of nudges in [-0.5, +0.5], repeated across the picture. */
+export function runMatrixDither(
+  source: PixelBuffer,
+  matrix: Float32Array,
+  size: number,
+  options: DitherOptions,
+): { buffer: PixelBuffer; indices: Uint8Array } {
   const { width, height, data } = source;
   const out = new Uint8ClampedArray(width * height * 4);
   const indices = new Uint8Array(width * height);
-  const matrix = getBayerMatrix(size);
   const compiled = compilePalette(options.palette);
   const spread = 255 * 0.55 * options.strength;
   const slide = Math.floor((options.patternPhase ?? 0) * size);

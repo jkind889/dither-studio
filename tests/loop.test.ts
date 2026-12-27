@@ -80,6 +80,7 @@ describe('loopFrame', () => {
       'bayer-8',
       'bayer-4',
       'bayer-2',
+      'pattern',
       'halftone',
     ]);
   });

@@ -33,7 +33,12 @@ const BREATHE_DEPTH = 40;
 
 /** Only ordered engines have a repeating pattern to slide. */
 export function supportsMotion(motion: LoopMotion, algorithm: AlgorithmId): boolean {
-  return motion !== 'drift' || algorithm === 'halftone' || algorithm.startsWith('bayer-');
+  return (
+    motion !== 'drift' ||
+    algorithm === 'halftone' ||
+    algorithm === 'pattern' ||
+    algorithm.startsWith('bayer-')
+  );
 }
 
 function shiftBrightness(source: PixelBuffer, amount: number): PixelBuffer {

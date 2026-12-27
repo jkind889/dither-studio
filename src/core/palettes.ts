@@ -1,4 +1,15 @@
 import {
+  adoptItems,
+  appendItem,
+  editItem,
+  isCustomId,
+  parseItems,
+  removeCurrentItem,
+  renameCurrentItem,
+  selectItem,
+  type Book,
+} from './book';
+import {
   BUILTIN_PALETTES,
   hexToRgb,
   MAX_INKS,
@@ -8,41 +19,13 @@ import {
 } from './color';
 import type { OKLab, Palette } from './types';
 
-/**
- * The person's own palettes beside the built-in ones. Replacing the palette in use only selects
- * another one, so their colors are never overwritten.
- */
-export interface PaletteBook {
-  current: Palette;
-  /** Oldest first */
-  custom: Palette[];
-}
+export type PaletteBook = Book<Palette>;
 
 export const DEFAULT_PALETTE_BOOK: PaletteBook = { current: BUILTIN_PALETTES[0]!, custom: [] };
 
-function uniqueName(name: string, custom: Palette[]): string {
-  const taken = new Set(custom.map((p) => p.name));
-  let unique = name;
-  for (let n = 2; taken.has(unique); n++) unique = `${name} ${n}`;
-  return unique;
-}
-
-const CUSTOM_ID = /^custom-(\d+)$/;
-
-function append(book: PaletteBook, name: string, colors: string[]): PaletteBook {
-  const lastId = Math.max(0, ...book.custom.map((p) => Number(CUSTOM_ID.exec(p.id)?.[1])));
-  const palette: Palette = {
-    id: `custom-${lastId + 1}`,
-    name: uniqueName(name, book.custom),
-    colors,
-  };
-  return { current: palette, custom: [...book.custom, palette] };
-}
-
 /** Switches to a built-in or custom palette. An unknown id changes nothing. */
 export function selectPalette(book: PaletteBook, id: string): PaletteBook {
-  const found = [...BUILTIN_PALETTES, ...book.custom].find((p) => p.id === id);
-  return found ? { ...book, current: found } : book;
+  return selectItem(book, BUILTIN_PALETTES, id);
 }
 
 /** Switches to these colors, kept as a new custom palette unless one already has them. */
@@ -51,7 +34,7 @@ export function addPalette(book: PaletteBook, name: string, colors: string[]): P
   const same = [...BUILTIN_PALETTES, ...book.custom].find(
     (p) => p.colors.join().toLowerCase() === key,
   );
-  return same ? { ...book, current: same } : append(book, name, colors);
+  return same ? { ...book, current: same } : appendItem(book, { id: '', name, colors });
 }
 
 /** Changes the palette in use. A built-in one is copied first, and stays as it was. */
@@ -59,30 +42,17 @@ export function editPalette(
   book: PaletteBook,
   edit: (colors: string[]) => string[],
 ): PaletteBook {
-  const { current, custom } = book;
-  const colors = edit(current.colors);
-  if (!custom.includes(current)) return append(book, `${current.name} (edited)`, colors);
-  const next = { ...current, colors };
-  return { current: next, custom: custom.map((p) => (p === current ? next : p)) };
+  // A preset's description would not fit the edited copy.
+  return editItem(book, ({ id, name, colors }) => ({ id, name, colors: edit(colors) }));
 }
 
 /** Renames the custom palette in use. Built-in ones, and blank names, change nothing. */
-export function renameCurrentPalette(book: PaletteBook, name: string): PaletteBook {
-  const { current, custom } = book;
-  const trimmed = name.trim();
-  if (!custom.includes(current) || trimmed === '' || trimmed === current.name) return book;
-  const others = custom.filter((p) => p !== current);
-  const next = { ...current, name: uniqueName(trimmed, others) };
-  return { current: next, custom: custom.map((p) => (p === current ? next : p)) };
-}
+export const renameCurrentPalette: (book: PaletteBook, name: string) => PaletteBook =
+  renameCurrentItem;
 
 /** Deletes the custom palette in use and switches to a neighbour. Built-in ones stay. */
 export function removeCurrentPalette(book: PaletteBook): PaletteBook {
-  const at = book.custom.indexOf(book.current);
-  if (at < 0) return book;
-  const custom = book.custom.filter((_, i) => i !== at);
-  const current = custom[Math.min(at, custom.length - 1)] ?? DEFAULT_PALETTE_BOOK.current;
-  return { current, custom };
+  return removeCurrentItem(book, DEFAULT_PALETTE_BOOK.current);
 }
 
 /** Text to keep between visits. Read it back with `parseCustomPalettes`. */
@@ -90,47 +60,24 @@ export function serializeCustomPalettes(custom: Palette[]): string {
   return JSON.stringify(custom.map(({ id, name, colors }) => ({ id, name, colors })));
 }
 
-function isSavedPalette(value: unknown): value is Palette {
-  if (typeof value !== 'object' || value === null) return false;
-  const { id, name, colors } = value as Record<string, unknown>;
+function isInkList(value: unknown): value is string[] {
   return (
-    typeof id === 'string' &&
-    CUSTOM_ID.test(id) &&
-    typeof name === 'string' &&
-    Array.isArray(colors) &&
-    colors.length >= MIN_INKS &&
-    colors.length <= MAX_INKS &&
-    colors.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))
+    Array.isArray(value) &&
+    value.length >= MIN_INKS &&
+    value.length <= MAX_INKS &&
+    value.every((c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c))
   );
 }
 
 /** Reads saved palettes, leaving out any that are damaged. */
 export function parseCustomPalettes(text: string | null): Palette[] {
-  let saved: unknown;
-  try {
-    saved = JSON.parse(text ?? '[]');
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(saved)) return [];
-  const byId = new Map<string, Palette>();
-  for (const p of saved.filter(isSavedPalette)) {
-    if (!byId.has(p.id)) byId.set(p.id, { id: p.id, name: p.name, colors: p.colors });
-  }
-  return [...byId.values()];
+  return parseItems(text, ({ id, name, colors }) =>
+    isCustomId(id) && typeof name === 'string' && isInkList(colors) ? { id, name, colors } : null,
+  );
 }
 
-/**
- * Takes over the palettes another tab saved. The palette in use stays selected, and is kept even
- * if the other tab deleted it.
- */
-export function adoptCustomPalettes(book: PaletteBook, custom: Palette[]): PaletteBook {
-  if (!book.custom.includes(book.current)) return { ...book, custom };
-  const current = custom.find((p) => p.id === book.current.id);
-  return current
-    ? { current, custom }
-    : { current: book.current, custom: [...custom, book.current] };
-}
+export const adoptCustomPalettes: (book: PaletteBook, custom: Palette[]) => PaletteBook =
+  adoptItems;
 
 const toLab = (hex: string): OKLab => rgbToOklab(hexToRgb(hex));
 

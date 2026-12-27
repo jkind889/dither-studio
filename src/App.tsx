@@ -89,8 +89,10 @@ import { ColorField } from './ui/ColorField';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
 import { MotionPanel } from './ui/MotionPanel';
+import { PatternEditor } from './ui/PatternEditor';
 import { RenameField } from './ui/RenameField';
 import { usePaletteBook } from './ui/usePaletteBook';
+import { usePatternBook } from './ui/usePatternBook';
 import { useLoopRender, type LoopInput } from './ui/useLoopRender';
 import {
   useFinishedPicture,
@@ -216,6 +218,9 @@ export function App() {
   const [halftoneAngle, setHalftoneAngle] = useState(30);
   const [halftoneShape, setHalftoneShape] = useState<HalftoneSpotShape>('circle');
 
+  const patterns = usePatternBook();
+  const pattern = patterns.grid;
+
   const [riso, setRiso] = useState<RisoConfig>(DEFAULT_RISO_CONFIG);
   const [wipePercent, setWipePercent] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -329,8 +334,9 @@ export function App() {
       halftoneCellSize,
       halftoneAngle,
       useOklab,
+      pattern,
     }),
-    [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab],
+    [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab, pattern],
   );
   const { pixelScale } = preprocess;
   const stillBase = useMemo(
@@ -601,6 +607,7 @@ export function App() {
                   halftoneCellSize,
                   halftoneAngle,
                   useOklab,
+                  pattern,
                 },
                 halftoneShape,
               ).buffer;
@@ -677,6 +684,7 @@ export function App() {
       halftoneShape,
       mode,
       paletteRgb,
+      pattern,
       preprocess,
       riso,
       sCurve,
@@ -1193,6 +1201,10 @@ export function App() {
                   onChange={(e) => setStrength(Number(e.target.value))}
                 />
               </div>
+
+              {algorithmA === 'pattern' || (mode === 'compare' && algorithmB === 'pattern') ? (
+                <PatternEditor patterns={patterns} />
+              ) : null}
 
               {(algorithmA === 'halftone' ||
                 (mode === 'compare' && algorithmB === 'halftone')) && (

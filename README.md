@@ -7,12 +7,14 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
 - **9 dithering engines** (`src/core/algorithms/`):
   - Error diffusion: **Atkinson (Mac 1-bit)**, **Floyd-Steinberg**, **Stucki**, **Jarvis-Judice-Ninke** (with toggleable serpentine scanning)
   - Ordered: **Blue Noise (Void-and-Cluster)**, **Bayer 2×2 / 4×4 / 8×8**
+  - Painted: a 4×4 or 8×8 **pattern you draw yourself** (`src/core/patterns.ts`), saved in the browser
   - Print screening: **Rotated Clustered-Dot Halftone**
 - **Perceptual OKLab palette matching** (`src/core/color.ts`) + editable 2–16 ink palettes, saved in the browser
 - **Risograph spot-color plate separator** (`src/core/risograph.ts`) with independent ink angles, cell sizes, misprint offsets, and subtractive multiply blending
 - **Studio modes**: Single (with Before/After wipe), Side-by-Side Algorithm Compare, and Risograph, each with the untouched **Original** alongside on request
 - **Gradient maps** (`src/core/gradientMap.ts`): 2–8 editable shadow-to-highlight color stops, blended in OKLab, applied before dithering or used as a layer
 - **Layers** (`src/core/layers.ts`): color, photo, and gradient layers around the dither, with order, visibility, opacity, and 8 blend modes (still images; included in PNG exports)
+- **Loops** (`src/core/loop.ts`): a still in seamless motion (brightness, gradient, or sliding pattern), exported as GIF
 - **Transparent ink** (`src/core/transparency.ts`): drop one palette color from the preview and PNG exports
 - **Exports** (`src/core/exporters.ts`): pixel-exact PNG and run-length merged vector SVG
 - **Inputs**: 3 built-in procedural test scenes + file upload, drag-and-drop, and `Ctrl+V` clipboard paste

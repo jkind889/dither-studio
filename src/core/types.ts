@@ -50,6 +50,7 @@ export type AlgorithmId =
   | 'bayer-2'
   | 'bayer-4'
   | 'bayer-8'
+  | 'pattern'
   | 'blue-noise'
   | 'floyd-steinberg'
   | 'atkinson'
@@ -58,6 +59,13 @@ export type AlgorithmId =
   | 'riemersma'
   | 'halftone'
   | 'voronoi-stipple';
+
+/** A square of tones that repeats across the picture. Lighter cells light up first. */
+export interface PatternGrid {
+  size: 4 | 8;
+  /** size * size whole numbers from 0 (last to light up) to 63 (first), row by row */
+  cells: number[];
+}
 
 export interface PreprocessOptions {
   /** Pixel downscale factor (1 = native, 2 = 2x2 blocky pixels, etc.) */
@@ -86,10 +94,12 @@ export interface DitherOptions {
   /** Use OKLab perceptual matching instead of Euclidean sRGB */
   useOklab: boolean;
   /**
-   * How far Bayer and halftone patterns have slid, in repeats of the pattern (default 0). Whole
+   * How far Bayer, painted and halftone patterns have slid, in repeats of the pattern (default 0). Whole
    * numbers look the same as 0. Only the CPU engines read it.
    */
   patternPhase?: number;
+  /** What the 'pattern' engine repeats. A diagonal if left out. */
+  pattern?: PatternGrid;
 }
 
 export interface RisoInkLayer {

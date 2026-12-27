@@ -429,6 +429,91 @@ select:disabled {
   min-width: 0;
 }
 
+.pattern-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pattern-bench {
+  display: grid;
+  grid-template-columns: 192px 24px 1fr;
+  gap: 8px;
+}
+
+.pattern-grid {
+  display: grid;
+  height: 192px;
+  outline: 1px solid var(--border-strong);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.pattern-grid button {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  box-shadow: inset 0 0 0 0.5px var(--border-strong);
+  cursor: inherit;
+}
+
+.pattern-grid button:hover {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.pattern-grid button:focus-visible {
+  z-index: 1;
+  outline-width: 2px;
+  outline-offset: -2px;
+}
+
+.pattern-shades {
+  display: grid;
+  outline: 1px solid var(--border-strong);
+}
+
+.pattern-shades button {
+  padding: 0;
+  border: none;
+  cursor: pointer;
+}
+
+.pattern-shades button.active {
+  z-index: 1;
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.pattern-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.pattern-tools .btn {
+  padding-inline: 4px;
+}
+
+.pattern-tools .btn:last-child {
+  margin-top: auto;
+}
+
+.pattern-preview {
+  width: 224px;
+  height: 32px;
+  outline: 1px solid var(--border-strong);
+  image-rendering: pixelated;
+}
+
+.pattern-ends {
+  display: flex;
+  justify-content: space-between;
+  width: 224px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .knockout-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(28px, 1fr));

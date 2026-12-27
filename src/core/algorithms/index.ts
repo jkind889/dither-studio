@@ -10,6 +10,7 @@ import { runBayerDither } from './bayer';
 import { runBlueNoiseDither } from './blueNoise';
 import { runErrorDiffusion } from './errorDiffusion';
 import { runHalftoneDither } from './halftone';
+import { runPatternDither } from './pattern';
 import { runRiemersmaDither } from './riemersma';
 import { runStippleDither } from './stipple';
 
@@ -69,6 +70,12 @@ export const ALGORITHMS: AlgorithmMeta[] = [
     summary: 'Coarse 4-level graphic crosshatch.',
   },
   {
+    id: 'pattern',
+    name: 'Painted Pattern',
+    family: 'ordered',
+    summary: 'A repeating grid you paint yourself. Lighter squares light up first.',
+  },
+  {
     id: 'halftone',
     name: 'Clustered Halftone Screen',
     family: 'halftone',
@@ -98,6 +105,9 @@ export function runDither(
       break;
     case 'bayer-8':
       result = runBayerDither(source, 8, options);
+      break;
+    case 'pattern':
+      result = runPatternDither(source, options);
       break;
     case 'blue-noise':
       result = runBlueNoiseDither(source, options);

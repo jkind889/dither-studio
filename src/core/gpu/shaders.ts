@@ -52,6 +52,7 @@ export function supportsGpuAlgorithm(algorithm: AlgorithmId): algorithm is GpuAl
     case 'blue-noise':
     case 'halftone':
       return true;
+    case 'pattern':
     case 'atkinson':
     case 'floyd-steinberg':
     case 'stucki':
