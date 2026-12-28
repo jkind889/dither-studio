@@ -14,6 +14,11 @@ import { runPatternDither } from './pattern';
 import { runRiemersmaDither } from './riemersma';
 import { runStippleDither } from './stipple';
 
+/** Engines that can plan a mix of inks (`DitherOptions.mixInks`). The others ignore it. */
+export function supportsInkMixing(algorithm: AlgorithmId): boolean {
+  return algorithm === 'pattern' || algorithm.startsWith('bayer-');
+}
+
 export const ALGORITHMS: AlgorithmMeta[] = [
   {
     id: 'atkinson',

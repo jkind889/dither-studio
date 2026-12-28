@@ -8,6 +8,7 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
   - Error diffusion: **Atkinson (Mac 1-bit)**, **Floyd-Steinberg**, **Stucki**, **Jarvis-Judice-Ninke** (with toggleable serpentine scanning)
   - Ordered: **Blue Noise (Void-and-Cluster)**, **Bayer 2×2 / 4×4 / 8×8**
   - Painted: a 4×4 or 8×8 **pattern you draw yourself** (`src/core/patterns.ts`), saved in the browser
+  - **Mix inks** (`src/core/algorithms/knoll.ts`): Knoll dithering for the Bayer and painted patterns, which blends hues more truly
   - Print screening: **Rotated Clustered-Dot Halftone**
 - **Perceptual OKLab palette matching** (`src/core/color.ts`) + editable 2–16 ink palettes, saved in the browser
 - **Risograph spot-color plate separator** (`src/core/risograph.ts`) with independent ink angles, cell sizes, misprint offsets, and subtractive multiply blending

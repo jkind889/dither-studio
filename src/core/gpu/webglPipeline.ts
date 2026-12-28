@@ -1,3 +1,4 @@
+import { supportsInkMixing } from '../algorithms';
 import type { DitherOptions, PixelBuffer, PreprocessOptions, RisoConfig } from '../types';
 import {
   createPaletteUniforms,
@@ -210,6 +211,8 @@ export class WebGLDitherPipeline {
     preprocess?: PreprocessOptions,
   ): boolean {
     const { algorithm } = options;
+    // The shader has no ink mixing.
+    if (options.mixInks && supportsInkMixing(algorithm)) return false;
     // Dropping colors the shader has no room for would silently change the picture.
     if (!supportsGpuAlgorithm(algorithm) || options.palette.length > MAX_PALETTE_COLORS) {
       return false;

@@ -1,5 +1,6 @@
 import { compilePalette, findNearestColorIndex } from '../color';
 import type { DitherOptions, PixelBuffer } from '../types';
+import { runKnollDither } from './knoll';
 
 /**
  * Generates an N x N Bayer threshold matrix (N must be power of 2)
@@ -62,6 +63,7 @@ export function runMatrixDither(
   size: number,
   options: DitherOptions,
 ): { buffer: PixelBuffer; indices: Uint8Array } {
+  if (options.mixInks) return runKnollDither(source, matrix, size, options);
   const { width, height, data } = source;
   const out = new Uint8ClampedArray(width * height * 4);
   const indices = new Uint8Array(width * height);

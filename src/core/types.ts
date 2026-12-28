@@ -100,6 +100,11 @@ export interface DitherOptions {
   patternPhase?: number;
   /** What the 'pattern' engine repeats. A diagonal if left out. */
   pattern?: PatternGrid;
+  /**
+   * Bayer and painted patterns plan a mix of inks for each color instead of taking the ink nearest
+   * to a lighter or darker version of it. Off if left out. Only the CPU engines can do it.
+   */
+  mixInks?: boolean;
 }
 
 export interface RisoInkLayer {

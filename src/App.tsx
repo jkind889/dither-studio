@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ALGORITHMS, getAlgorithmMeta } from './core/algorithms';
+import { ALGORITHMS, getAlgorithmMeta, supportsInkMixing } from './core/algorithms';
 import {
   HALFTONE_SHAPES,
   type HalftoneSpotShape,
@@ -213,6 +213,7 @@ export function App() {
   const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
   const [serpentine, setSerpentine] = useState(true);
   const [useOklab, setUseOklab] = useState(true);
+  const [mixInks, setMixInks] = useState(false);
   const [strength, setStrength] = useState(1.0);
   const [halftoneCellSize, setHalftoneCellSize] = useState(6);
   const [halftoneAngle, setHalftoneAngle] = useState(30);
@@ -335,8 +336,9 @@ export function App() {
       halftoneAngle,
       useOklab,
       pattern,
+      mixInks,
     }),
-    [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab, pattern],
+    [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab, pattern, mixInks],
   );
   const { pixelScale } = preprocess;
   const stillBase = useMemo(
@@ -563,6 +565,7 @@ export function App() {
                     halftoneCellSize,
                     halftoneAngle,
                     useOklab,
+                    mixInks,
                   },
                   preprocess,
                 );
@@ -608,6 +611,7 @@ export function App() {
                   halftoneAngle,
                   useOklab,
                   pattern,
+                  mixInks,
                 },
                 halftoneShape,
               ).buffer;
@@ -682,6 +686,7 @@ export function App() {
       halftoneAngle,
       halftoneCellSize,
       halftoneShape,
+      mixInks,
       mode,
       paletteRgb,
       pattern,
@@ -1284,6 +1289,23 @@ export function App() {
                   />
                   <span>Perceptual OKLab matching</span>
                 </label>
+              )}
+
+              {(supportsInkMixing(algorithmA) ||
+                (mode === 'compare' && !videoSource && supportsInkMixing(algorithmB))) && (
+                <>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={mixInks}
+                      onChange={(e) => setMixInks(e.target.checked)}
+                    />
+                    <span>Mix inks</span>
+                  </label>
+                  <p className="hint">
+                    Plans a blend of inks for every color, for truer hues (Knoll dithering).
+                  </p>
+                </>
               )}
 
               {(SERPENTINE_ALGORITHMS.has(algorithmA) ||
