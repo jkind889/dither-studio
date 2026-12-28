@@ -11,6 +11,7 @@ import {
   selectStippleInkAndPaper,
 } from './core/algorithms/stipple';
 import { exportTspToSvg, solveStippleTsp } from './core/algorithms/tspLine';
+import { applyColorBlocks, DEFAULT_BLOCKS, type BlockSettings } from './core/blocks';
 import {
   BUILTIN_PALETTES,
   hexToRgb,
@@ -86,6 +87,7 @@ import {
 } from './core/videoExport';
 import { encodeLoopGifAsync } from './core/worker/loopGif';
 import { LoopCanvas, PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
+import { BlocksPanel } from './ui/BlocksPanel';
 import { ColorField } from './ui/ColorField';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
@@ -208,6 +210,8 @@ export function App() {
   });
   const [sharpenAmount, setSharpenAmount] = useState(0);
   const [sCurve, setSCurve] = useState(0);
+  const [blocksEnabled, setBlocksEnabled] = useState(false);
+  const [blocks, setBlocks] = useState<BlockSettings>(DEFAULT_BLOCKS);
   const [gradientStops, setGradientStops] = useState<GradientStop[]>(DEFAULT_GRADIENT_STOPS);
   const [gradientEnabled, setGradientEnabled] = useState(false);
 
@@ -328,12 +332,17 @@ export function App() {
     [customSource, sampleId],
   );
 
-  /** The adjusted picture before any gradient map: the wipe's "before" side */
-  const toned = useMemo(() => {
+  const enhanced = useMemo(() => {
     const base = preprocessBuffer(sourceBuffer, preprocess);
     if (sharpenAmount === 0 && sCurve === 0) return base;
     return applyEnhancements(base, { sharpenAmount, sCurve });
   }, [sourceBuffer, preprocess, sharpenAmount, sCurve]);
+
+  /** The adjusted picture before any gradient map: the wipe's "before" side */
+  const toned = useMemo(
+    () => (blocksEnabled ? applyColorBlocks(enhanced, blocks) : enhanced),
+    [enhanced, blocksEnabled, blocks],
+  );
 
   /** What the engines dither */
   const prepared = useMemo(
@@ -571,6 +580,7 @@ export function App() {
         sharpenAmount === 0 &&
         sCurve === 0 &&
         !gradientEnabled &&
+        !blocksEnabled &&
         (mode === 'risograph' ||
           (supportsGpuAlgorithm(algorithmA) &&
             (algorithmA !== 'halftone' || halftoneShape === 'circle')));
@@ -631,7 +641,8 @@ export function App() {
           sharpenAmount === 0 && sCurve === 0
             ? prep
             : applyEnhancements(prep, { sharpenAmount, sCurve });
-        const mapped = gradientEnabled ? applyGradientMap(enhanced, gradientStops) : enhanced;
+        const blocky = blocksEnabled ? applyColorBlocks(enhanced, blocks) : enhanced;
+        const mapped = gradientEnabled ? applyGradientMap(blocky, gradientStops) : blocky;
         const outBuf =
           mode === 'risograph'
             ? runRisographSeparation(mapped, riso).buffer
@@ -734,6 +745,8 @@ export function App() {
     },
     [
       algorithmA,
+      blocks,
+      blocksEnabled,
       gradientEnabled,
       gradientStops,
       halftoneAngle,
@@ -1723,6 +1736,19 @@ export function App() {
             <StencilPanel settings={stencil} onChange={setStencil} palette={paletteHexes} />
           </section>
         ) : null}
+
+        <section className="section">
+          <div className="section-header">
+            <span>Color Blocks</span>
+            <span>{blocksEnabled ? `${blocks.size}px` : 'Off'}</span>
+          </div>
+          <BlocksPanel
+            enabled={blocksEnabled}
+            onToggle={setBlocksEnabled}
+            settings={blocks}
+            onChange={setBlocks}
+          />
+        </section>
 
         <section className="section">
           <div className="section-header">
