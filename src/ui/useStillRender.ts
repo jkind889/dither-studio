@@ -4,6 +4,7 @@ import { finishPicture } from '../core/finishPicture';
 import { applyGradientMap, type GradientStop } from '../core/gradientMap';
 import type { StudioLayer } from '../core/layers';
 import { preprocessBuffer } from '../core/preprocess';
+import { applyStencil, type Stencil } from '../core/stencil';
 import type { DitherOptions, DitherResult, PixelBuffer, RisoConfig } from '../core/types';
 import { DitherWorkerClient, LatestRenderer } from '../core/worker';
 
@@ -17,7 +18,13 @@ export type StillInput = {
   original: PixelBuffer;
   pixelScale: number;
 } & (
-  | { kind: 'dither'; options: DitherOptions; halftoneShape: HalftoneSpotShape }
+  | {
+      kind: 'dither';
+      options: DitherOptions;
+      halftoneShape: HalftoneSpotShape;
+      /** Null prints the whole picture */
+      stencil: Stencil | null;
+    }
   | { kind: 'risograph'; config: RisoConfig }
 );
 
@@ -47,8 +54,9 @@ async function renderStill(
     const result = await client.runRisographAsync(input.source, input.config);
     return result && { input, ...result, dither: null };
   }
-  const { source, options, halftoneShape } = input;
-  const dither = await client.runDitherAsync(source, options, undefined, halftoneShape);
+  const { source, options, halftoneShape, stencil } = input;
+  const full = await client.runDitherAsync(source, options, undefined, halftoneShape);
+  const dither = full && stencil ? applyStencil(full, stencil) : full;
   return dither && { input, buffer: dither.buffer, durationMs: dither.durationMs, dither };
 }
 

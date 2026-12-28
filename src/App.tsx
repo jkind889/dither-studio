@@ -70,6 +70,7 @@ import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
 import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
 import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
+import { DEFAULT_LATTICE, DEFAULT_WORDS, resolvePaper } from './core/stencil';
 import { knockOutColor } from './core/transparency';
 import type {
   AlgorithmId,
@@ -91,6 +92,8 @@ import { LayersPanel } from './ui/LayersPanel';
 import { MotionPanel } from './ui/MotionPanel';
 import { PatternEditor } from './ui/PatternEditor';
 import { RenameField } from './ui/RenameField';
+import { buildStencilMask, paperCutout, type StencilSettings } from './ui/stencilMask';
+import { StencilPanel } from './ui/StencilPanel';
 import { usePaletteBook } from './ui/usePaletteBook';
 import { usePatternBook } from './ui/usePatternBook';
 import { useLoopRender, type LoopInput } from './ui/useLoopRender';
@@ -123,6 +126,15 @@ const LUMINANCE_ONLY_ALGORITHMS = new Set<AlgorithmId>([
   'halftone',
   'voronoi-stipple',
 ]);
+
+const DEFAULT_STENCIL: StencilSettings = {
+  shape: null,
+  font: 'poster',
+  words: DEFAULT_WORDS,
+  lattice: DEFAULT_LATTICE,
+  invert: false,
+  paper: null,
+};
 
 const GIF_CAPTURE_FRAMES = 24;
 const GIF_CAPTURE_INTERVAL_MS = 80;
@@ -211,6 +223,7 @@ export function App() {
   /** Palette index left out of the picture, or null to keep every ink */
   const [transparentInk, setTransparentInk] = useState<number | null>(null);
   const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
+  const [stencil, setStencil] = useState<StencilSettings>(DEFAULT_STENCIL);
   const [serpentine, setSerpentine] = useState(true);
   const [useOklab, setUseOklab] = useState(true);
   const [mixInks, setMixInks] = useState(false);
@@ -233,6 +246,14 @@ export function App() {
   const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gpuPipelineRef = useRef<WebGLDitherPipeline | null>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The stencil as last laid over a video frame, kept while its settings and size stay the same */
+  const cutoutRef = useRef<{
+    stencil: StencilSettings;
+    paperHex: string;
+    width: number;
+    height: number;
+    canvas: HTMLCanvasElement | null;
+  } | null>(null);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const webcamRequestIdRef = useRef(0);
   const isExportingPlatesRef = useRef(false);
@@ -340,6 +361,17 @@ export function App() {
     }),
     [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab, pattern, mixInks],
   );
+  const { width: gridWidth, height: gridHeight } = prepared;
+  const stencilMask = useMemo(
+    () => (isStill ? buildStencilMask(stencil, gridWidth, gridHeight) : null),
+    [isStill, stencil, gridWidth, gridHeight],
+  );
+  /** Stippling has a paper of its own, the lightest ink, which its SVG exports rely on. */
+  const paperFor = useCallback(
+    (algorithm: AlgorithmId) =>
+      resolvePaper(paletteRgb, algorithm === 'voronoi-stipple' ? null : stencil.paper),
+    [paletteRgb, stencil.paper],
+  );
   const { pixelScale } = preprocess;
   const stillBase = useMemo(
     () => ({ source: prepared, toned, original: sourceBuffer, pixelScale }),
@@ -354,9 +386,10 @@ export function App() {
             kind: 'dither',
             options: { ...ditherOptions, algorithm: algorithmA },
             halftoneShape,
+            stencil: stencilMask && { mask: stencilMask, paper: paperFor(algorithmA) },
           }
         : null,
-    [isStill, isRiso, stillBase, ditherOptions, algorithmA, halftoneShape],
+    [isStill, isRiso, stillBase, ditherOptions, algorithmA, halftoneShape, stencilMask, paperFor],
   );
   const risoInput = useMemo<StillInput | null>(
     () => (isStill && isRiso ? { ...stillBase, kind: 'risograph', config: riso } : null),
@@ -370,9 +403,10 @@ export function App() {
             kind: 'dither',
             options: { ...ditherOptions, algorithm: algorithmB },
             halftoneShape,
+            stencil: stencilMask && { mask: stencilMask, paper: paperFor(algorithmB) },
           }
         : null,
-    [isStill, mode, stillBase, ditherOptions, algorithmB, halftoneShape],
+    [isStill, mode, stillBase, ditherOptions, algorithmB, halftoneShape, stencilMask, paperFor],
   );
 
   /** The single, left (A) or Risograph preview: the one that exports are made from */
@@ -403,6 +437,7 @@ export function App() {
     setDeletedFrom(null);
     // The old index would now point at an unrelated color.
     setTransparentInk(null);
+    setStencil((s) => (s.paper === null ? s : { ...s, paper: null }));
   }, [setPaletteBook]);
 
   const editInks = (edit: (colors: string[]) => string[]) => {
@@ -639,6 +674,24 @@ export function App() {
         }
       }
 
+      if (mode !== 'risograph' && stencil.shape) {
+        const paperHex = rgbToHex(paletteRgb[paperFor(algorithmA)]!);
+        let cutout = cutoutRef.current;
+        if (
+          cutout?.stencil !== stencil ||
+          cutout.paperHex !== paperHex ||
+          cutout.width !== width ||
+          cutout.height !== height
+        ) {
+          const mask = buildStencilMask(stencil, width, height);
+          const canvas = mask && paperCutout(mask, paperHex);
+          cutout = { stencil, paperHex, width, height, canvas };
+          cutoutRef.current = cutout;
+        }
+        // Laid over a mirrored webcam unmirrored, so words stay readable.
+        if (cutout.canvas) ctx.drawImage(cutout.canvas, 0, 0);
+      }
+
       // Live GIF burst capture directly from rendered frame
       const capture = gifCaptureRef.current;
       if (capture.active) {
@@ -689,12 +742,14 @@ export function App() {
       mixInks,
       mode,
       paletteRgb,
+      paperFor,
       pattern,
       preprocess,
       riso,
       sCurve,
       serpentine,
       sharpenAmount,
+      stencil,
       strength,
       useOklab,
       videoSource?.kind,
@@ -1439,6 +1494,11 @@ export function App() {
                           setTransparentInk((ink) =>
                             ink === null || ink === i ? null : ink > i ? ink - 1 : ink,
                           );
+                          setStencil((s) => {
+                            const { paper } = s;
+                            if (paper === null || paper < i) return s;
+                            return { ...s, paper: paper === i ? null : paper - 1 };
+                          });
                         }}
                       >
                         ×
@@ -1653,6 +1713,16 @@ export function App() {
             ) : null}
           </section>
         )}
+
+        {mode !== 'risograph' ? (
+          <section className="section">
+            <div className="section-header">
+              <span>Stencil</span>
+              <span>{stencil.shape ?? 'Off'}</span>
+            </div>
+            <StencilPanel settings={stencil} onChange={setStencil} palette={paletteHexes} />
+          </section>
+        ) : null}
 
         <section className="section">
           <div className="section-header">

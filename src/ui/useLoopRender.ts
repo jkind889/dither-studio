@@ -3,6 +3,7 @@ import { finishPicture } from '../core/finishPicture';
 import { applyGradientMap, type GradientStop } from '../core/gradientMap';
 import type { StudioLayer } from '../core/layers';
 import { changedShare, LOOP_FRAME_COUNT, loopFrame, type LoopMotion } from '../core/loop';
+import { applyStencil } from '../core/stencil';
 import type { PixelBuffer } from '../core/types';
 import { DitherWorkerClient } from '../core/worker';
 import { preparePhotoLayer, type StillInput } from './useStillRender';
@@ -39,7 +40,7 @@ async function renderLoop(
   isLive: () => boolean,
   onProgress: (count: number) => void,
 ): Promise<Loop | null> {
-  const { toned, options, halftoneShape } = still;
+  const { toned, options, halftoneShape, stencil } = still;
   const has = (kind: StudioLayer['kind']) => layers.some((l) => l.kind === kind);
   const photo = has('photo') ? preparePhotoLayer(still) : null;
   const transparent = transparentInk === null ? undefined : options.palette[transparentInk];
@@ -53,7 +54,8 @@ async function renderLoop(
     const gradient = has('gradient')
       ? applyGradientMap(toned, gradientStops, motion === 'gradient' ? phase : 0)
       : null;
-    frames.push(finishPicture(result.buffer, { layers, transparent, photo, gradient }));
+    const { buffer } = stencil ? applyStencil(result, stencil) : result;
+    frames.push(finishPicture(buffer, { layers, transparent, photo, gradient }));
     onProgress(i + 1);
   }
 
