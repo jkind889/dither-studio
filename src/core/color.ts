@@ -199,4 +199,16 @@ export const BUILTIN_PALETTES: Palette[] = [
     colors: ['#04002b', '#5b2fd6', '#ff3518', '#ffe83d'],
     description: 'Violet, red and yellow light on near-black, made to glow',
   },
+  {
+    id: 'dusk',
+    name: 'Dusk',
+    colors: ['#0c0619', '#4d2096', '#d2559a', '#ffd873'],
+    description: 'Violet and rose rising to candle gold, made to glow',
+  },
+  {
+    id: 'ember',
+    name: 'Ember',
+    colors: ['#0a0509', '#6b1236', '#f2592a', '#ffd890'],
+    description: 'Wine and orange rising to warm cream, made to glow',
+  },
 ];
