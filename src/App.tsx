@@ -87,7 +87,7 @@ import {
   CanvasVideoRecorder,
   isWebMRecordingSupported,
 } from './core/videoExport';
-import { encodeLoopGifAsync } from './core/worker/loopGif';
+import { encodeLoopGifAsync, type LoopGifRequest } from './core/worker/loopGif';
 import { LoopCanvas, PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
 import { BlocksPanel } from './ui/BlocksPanel';
 import { ColorField } from './ui/ColorField';
@@ -582,15 +582,10 @@ export function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [handleFile]);
 
-  const saveGif = useCallback(async (
-    frames: PixelBuffer[],
-    delayMs: number,
-    name: string,
-    maxColors?: number,
-  ) => {
+  const saveGif = useCallback(async (request: LoopGifRequest, name: string) => {
     setIsSavingGif(true);
     try {
-      const bytes = await encodeLoopGifAsync({ frames, delayMs, scale: 1, maxColors });
+      const bytes = await encodeLoopGifAsync(request);
       triggerDownload(new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }), name);
     } catch (err) {
       setMediaNotice(err instanceof Error ? err.message : 'GIF export failed');
@@ -779,10 +774,14 @@ export function App() {
             setGifProgress(null);
             resumeAfterGif(video, capture);
             void saveGif(
-              frames,
-              loop?.delayMs ?? GIF_FRAME_MS,
+              {
+                frames,
+                delayMs: loop?.delayMs ?? GIF_FRAME_MS,
+                // Glowing frames are already enlarged.
+                scale: isGlowing ? 1 : Math.max(1, preprocess.pixelScale),
+                maxColors: isGlowing ? GLOW_GIF_COLORS : undefined,
+              },
               `dither-${mode === 'risograph' ? 'riso' : algorithmA}.gif`,
-              isGlowing ? GLOW_GIF_COLORS : undefined,
             );
           }
         }
@@ -1847,6 +1846,7 @@ export function App() {
             <GradientEditor
               stops={gradientStops}
               onChange={setGradientStops}
+              inks={mode === 'risograph' ? undefined : paletteHexes}
               onUseAsPalette={
                 mode === 'risograph'
                   ? undefined

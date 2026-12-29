@@ -5,7 +5,9 @@ import {
   buildGradientLut,
   DEFAULT_GRADIENT_STOPS,
   reverseStops,
+  MAX_GRADIENT_STOPS,
   sampleGradient,
+  stopsFromInks,
   type GradientStop,
 } from '../src/core/gradientMap';
 
@@ -79,5 +81,21 @@ describe('applyGradientMap', () => {
     const data = new Uint8ClampedArray([200, 0, 0, 255, 43, 43, 43, 255]);
     const out = applyGradientMap({ width: 2, height: 1, data }, DEFAULT_GRADIENT_STOPS).data;
     expect(Array.from(out.slice(0, 4))).toEqual(Array.from(out.slice(4)));
+  });
+});
+
+describe('stopsFromInks', () => {
+  it('places each ink at its own lightness, darkest first', () => {
+    const stops = stopsFromInks(['#ffe83d', '#04002b', '#ff3518', '#5b2fd6'])!;
+    expect(stops.map((s) => s.hex)).toEqual(['#04002b', '#5b2fd6', '#ff3518', '#ffe83d']);
+    for (const { hex, position } of stops) {
+      expect(position).toBeCloseTo(rgbToOklab(hexToRgb(hex)).L, 2);
+    }
+    expect(new Set(stops.map((s) => s.id)).size).toBe(4);
+  });
+
+  it('has no gradient for too few or too many inks', () => {
+    expect(stopsFromInks(['#000000'])).toBeNull();
+    expect(stopsFromInks(Array<string>(MAX_GRADIENT_STOPS + 1).fill('#808080'))).toBeNull();
   });
 });

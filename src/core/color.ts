@@ -193,4 +193,10 @@ export const BUILTIN_PALETTES: Palette[] = [
     colors: ['#09090b', '#3b1c8c', '#ff2a6d', '#d1f7ff', '#e7ff3b'],
     description: 'High-voltage poster ink set',
   },
+  {
+    id: 'neon-bloom',
+    name: 'Neon Bloom',
+    colors: ['#04002b', '#5b2fd6', '#ff3518', '#ffe83d'],
+    description: 'Violet, red and yellow light on near-black, made to glow',
+  },
 ];

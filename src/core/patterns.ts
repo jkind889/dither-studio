@@ -39,6 +39,18 @@ function weaveGrid(size: Size): PatternGrid {
   });
 }
 
+/** Diagonal threads that cross in a diamond lattice. The crossings light up first, as lone dots. */
+function diamondGrid(size: Size): PatternGrid {
+  const half = size / 2;
+  return gridFromKeys(size, (x, y) => {
+    const away = Math.abs(x - half) + Math.abs(y - half);
+    const isCrossing = away === half && (x === half || y === half);
+    if (isCrossing) return -1;
+    // Pixels just inside a diamond follow the ones just outside it.
+    return Math.abs(half - away) + (away < half ? 0.5 : 0);
+  });
+}
+
 /** One round dot that winds outwards a pixel at a time: a small halftone */
 function dotGrid(size: Size): PatternGrid {
   const middle = (size - 1) / 2;
@@ -63,6 +75,7 @@ const STARTING_POINTS: [kind: string, name: string, make: (size: Size) => Patter
   ['diagonal', 'Diagonal', diagonalGrid],
   ['cross', 'Crosses', crossGrid],
   ['weave', 'Weave', weaveGrid],
+  ['diamond', 'Diamond Stitch', diamondGrid],
   ['dot', 'Round Dot', dotGrid],
   ['bayer', 'Bayer', bayerGrid],
   ['blank', 'Blank', blankGrid],

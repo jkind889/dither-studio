@@ -171,3 +171,20 @@ describe('pattern book', () => {
     expect(selectPattern({ ...DEFAULT_PATTERN_BOOK, custom: read }, good.id).current).toEqual(good);
   });
 });
+
+describe('Diamond Stitch', () => {
+  it.each([4, 8] as const)('lights its crossings before the threads between them at %dpx', (size) => {
+    const { cells } = builtin(`diamond-${size}`);
+    const first = cells.flatMap((tone, i) => (tone === 63 ? [[i % size, Math.floor(i / size)]] : []));
+    expect(first).toEqual([
+      [size / 2, 0],
+      [0, size / 2],
+    ]);
+    const next = Math.max(...cells.filter((tone) => tone < 63));
+    cells.forEach((tone, i) => {
+      if (tone !== next) return;
+      const away = Math.abs((i % size) - size / 2) + Math.abs(Math.floor(i / size) - size / 2);
+      expect(away).toBe(size / 2);
+    });
+  });
+});

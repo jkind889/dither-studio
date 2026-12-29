@@ -6,6 +6,7 @@ import {
   reverseStops,
   sampleGradient,
   sortStops,
+  stopsFromInks,
   type GradientStop,
 } from '../core/gradientMap';
 import { ColorField } from './ColorField';
@@ -15,13 +16,15 @@ interface GradientEditorProps {
   onChange: (stops: GradientStop[]) => void;
   /** Copies the stop colors, darkest tone first, into the ink palette */
   onUseAsPalette?: (hexes: string[]) => void;
+  /** The ink palette, offered as a gradient */
+  inks?: string[];
 }
 
 let createdStops = 0;
 
 const toPosition = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
 
-export function GradientEditor({ stops, onChange, onUseAsPalette }: GradientEditorProps) {
+export function GradientEditor({ stops, onChange, onUseAsPalette, inks }: GradientEditorProps) {
   const trackRef = useRef<HTMLDivElement | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const sorted = sortStops(stops);
@@ -57,6 +60,7 @@ export function GradientEditor({ stops, onChange, onUseAsPalette }: GradientEdit
     addStop(toPosition(at));
   };
 
+  const inkStops = inks ? stopsFromInks(inks) : null;
   const percent = Math.round(selected.position * 100);
 
   return (
@@ -134,7 +138,7 @@ export function GradientEditor({ stops, onChange, onUseAsPalette }: GradientEdit
         </button>
       </div>
 
-      <div className="btn-row">
+      <div className="btn-row" style={{ flexWrap: 'wrap' }}>
         <button
           type="button"
           className="btn"
@@ -146,6 +150,21 @@ export function GradientEditor({ stops, onChange, onUseAsPalette }: GradientEdit
         <button type="button" className="btn" onClick={() => onChange(reverseStops(stops))}>
           Reverse
         </button>
+        {inks ? (
+          <button
+            type="button"
+            className="btn"
+            disabled={!inkStops}
+            title={
+              inkStops
+                ? 'Replace the stops with the ink palette, each ink at its own lightness'
+                : `A gradient holds at most ${MAX_GRADIENT_STOPS} colors`
+            }
+            onClick={() => inkStops && onChange(inkStops)}
+          >
+            From inks
+          </button>
+        ) : null}
         {onUseAsPalette ? (
           <button
             type="button"

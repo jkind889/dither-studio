@@ -30,6 +30,21 @@ export function reverseStops(stops: GradientStop[]): GradientStop[] {
   return stops.map((s) => ({ ...s, position: 1 - s.position })).reverse();
 }
 
+/**
+ * A gradient through the given inks, each placed at its own lightness, so tones keep their
+ * brightness. Null when there are too few or too many for a gradient.
+ */
+export function stopsFromInks(hexes: string[]): GradientStop[] | null {
+  if (hexes.length < MIN_GRADIENT_STOPS || hexes.length > MAX_GRADIENT_STOPS) return null;
+  return sortStops(
+    hexes.map((hex, i) => ({
+      id: `ink-${i + 1}`,
+      position: Math.round(clamp01(rgbToOklab(hexToRgb(hex)).L) * 100) / 100,
+      hex,
+    })),
+  );
+}
+
 function createSampler(stops: GradientStop[]): (tone: number) => RGB {
   if (stops.length === 0) throw new RangeError('A gradient needs at least one stop');
   const sorted = sortStops(stops).map((s) => {
