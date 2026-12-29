@@ -6,6 +6,8 @@ export interface LoopGifRequest {
   delayMs: number;
   /** Whole-number enlargement, so every dithered pixel stays a crisp square */
   scale: number;
+  /** 256 if left out */
+  maxColors?: number;
 }
 
 export type LoopGifResponse = { ok: true; bytes: Uint8Array } | { ok: false; error: string };
@@ -24,11 +26,11 @@ export function enlarge(source: PixelBuffer, scale: number): PixelBuffer {
   return { width, height, data: new Uint8ClampedArray(to.buffer) };
 }
 
-/** Encodes an endlessly repeating GIF. Up to 256 colors are kept exactly. */
-export function encodeLoopGif({ frames, delayMs, scale }: LoopGifRequest): Uint8Array {
+/** Encodes an endlessly repeating GIF. Up to `maxColors` colors are kept exactly. */
+export function encodeLoopGif({ frames, delayMs, scale, maxColors = 256 }: LoopGifRequest): Uint8Array {
   return encodeRgbaGif(
     frames.map((frame) => ({ buffer: enlarge(frame, scale), delayMs })),
-    256,
+    maxColors,
   );
 }
 

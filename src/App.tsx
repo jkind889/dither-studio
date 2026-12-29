@@ -26,7 +26,7 @@ import {
   exportDitherToSvg,
   triggerDownload,
 } from './core/exporters';
-import { encodeRgbaGif, type GifFrameRgba } from './core/gifEncoder';
+import { GLOW_SCALE, lightestInk } from './core/glow';
 import {
   applyGradientMap,
   DEFAULT_GRADIENT_STOPS,
@@ -38,6 +38,7 @@ import {
   WebGLDitherPipeline,
 } from './core/gpu';
 import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
+import { GIF_FRAME_MS, gifFrameSize, planGifLoop, type GifLoopPlan } from './core/media/gifCapture';
 import {
   computeVideoTargetDimensions,
   isWebcamSupported,
@@ -106,6 +107,8 @@ import {
   type StillInput,
   type StillRender,
 } from './ui/useStillRender';
+import { drawGlow } from './ui/drawGlow';
+import { SliderRow } from './ui/SliderRow';
 import { VideoViewport } from './ui/VideoViewport';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
@@ -139,8 +142,25 @@ const DEFAULT_STENCIL: StencilSettings = {
   paper: null,
 };
 
-const GIF_CAPTURE_FRAMES = 24;
-const GIF_CAPTURE_INTERVAL_MS = 80;
+/** Length of a GIF from a source that never ends, such as a webcam */
+const GIF_BURST_FRAMES = 24;
+/** Glow makes thousands of in-between colors. More of them doubles the file for no visible gain. */
+const GLOW_GIF_COLORS = 64;
+
+/** One GIF being captured */
+interface GifCapture {
+  frames: PixelBuffer[];
+  lastCaptureMs: number;
+  /** Steps through one full turn of a video. Null takes a burst from a live source instead. */
+  loop: (GifLoopPlan & { resumeAt: number; wasPlaying: boolean }) | null;
+}
+
+/** Puts a video back to where it was before a GIF was captured from it. */
+function resumeAfterGif(video: HTMLVideoElement, { loop }: GifCapture) {
+  if (!loop) return;
+  video.currentTime = loop.resumeAt;
+  if (loop.wasPlaying) void video.play().catch(() => {});
+}
 
 function loadImageFile(file: File): Promise<PixelBuffer> {
   return new Promise((resolve, reject) => {
@@ -199,7 +219,8 @@ export function App() {
   const [videoMetrics, setVideoMetrics] = useState<VideoFrameMetrics | null>(null);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [isRecordingWebM, setIsRecordingWebM] = useState(false);
-  const [gifProgress, setGifProgress] = useState<number | null>(null);
+  const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
+  const [isSavingGif, setIsSavingGif] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const [preprocess, setPreprocess] = useState<PreprocessOptions>({
@@ -241,6 +262,8 @@ export function App() {
   const pattern = patterns.grid;
 
   const [riso, setRiso] = useState<RisoConfig>(DEFAULT_RISO_CONFIG);
+  /** Light spilling from the lightest ink of a video, 0 (off) to 1 */
+  const [glow, setGlow] = useState(0);
   const [wipePercent, setWipePercent] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
@@ -251,6 +274,8 @@ export function App() {
   const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gpuPipelineRef = useRef<WebGLDitherPipeline | null>(null);
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The dithered frame before its glow is added */
+  const unlitCanvasRef = useRef<HTMLCanvasElement | null>(null);
   /** The stencil as last laid over a video frame, kept while its settings and size stay the same */
   const cutoutRef = useRef<{
     stencil: StencilSettings;
@@ -262,11 +287,8 @@ export function App() {
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const webcamRequestIdRef = useRef(0);
   const isExportingPlatesRef = useRef(false);
-  const gifCaptureRef = useRef<{
-    active: boolean;
-    frames: GifFrameRgba[];
-    lastCaptureMs: number;
-  }>({ active: false, frames: [], lastCaptureMs: 0 });
+  const gifCaptureRef = useRef<GifCapture | null>(null);
+  const gifCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const webcamAvailable = useMemo(() => isWebcamSupported(), []);
   const webmAvailable = useMemo(() => isWebMRecordingSupported(), []);
@@ -319,8 +341,7 @@ export function App() {
       recorderRef.current.cancel();
       setIsRecordingWebM(false);
     }
-    gifCaptureRef.current.active = false;
-    gifCaptureRef.current.frames = [];
+    gifCaptureRef.current = null;
     setGifProgress(null);
     setVideoSource(null);
     setVideoMetrics(null);
@@ -561,8 +582,29 @@ export function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [handleFile]);
 
+  const saveGif = useCallback(async (
+    frames: PixelBuffer[],
+    delayMs: number,
+    name: string,
+    maxColors?: number,
+  ) => {
+    setIsSavingGif(true);
+    try {
+      const bytes = await encodeLoopGifAsync({ frames, delayMs, scale: 1, maxColors });
+      triggerDownload(new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }), name);
+    } catch (err) {
+      setMediaNotice(err instanceof Error ? err.message : 'GIF export failed');
+    } finally {
+      setIsSavingGif(false);
+    }
+  }, []);
+
   const renderVideoFrame = useCallback<VideoFrameRenderer>(
-    (video, displayCanvas) => {
+    (video, shownCanvas) => {
+      const isGlowing = glow > 0 && mode !== 'risograph';
+      const displayCanvas = isGlowing
+        ? (unlitCanvasRef.current ??= document.createElement('canvas'))
+        : shownCanvas;
       const dims = computeVideoTargetDimensions(
         video.videoWidth,
         video.videoHeight,
@@ -704,41 +746,51 @@ export function App() {
         if (cutout.canvas) ctx.drawImage(cutout.canvas, 0, 0);
       }
 
-      // Live GIF burst capture directly from rendered frame
+      if (isGlowing) {
+        const scratch = (scratchCanvasRef.current ??= document.createElement('canvas'));
+        drawGlow(displayCanvas, shownCanvas, scratch, lightestInk(paletteRgb), glow);
+      }
+
       const capture = gifCaptureRef.current;
-      if (capture.active) {
+      if (capture && !video.seeking) {
         const now = performance.now();
-        if (now - capture.lastCaptureMs >= GIF_CAPTURE_INTERVAL_MS) {
+        const { loop, frames } = capture;
+        const target = loop?.times[frames.length];
+        const isDue =
+          loop && target !== undefined
+            ? video.paused && Math.abs(video.currentTime - target) * 1000 < loop.delayMs / 4
+            : now - capture.lastCaptureMs >= GIF_FRAME_MS;
+        if (isDue) {
           capture.lastCaptureMs = now;
-          const frameImg = ctx.getImageData(0, 0, width, height);
-          capture.frames.push({
-            buffer: {
-              width,
-              height,
-              data: new Uint8ClampedArray(frameImg.data),
-            },
-            delayMs: GIF_CAPTURE_INTERVAL_MS,
-          });
-          const count = capture.frames.length;
-          setGifProgress(count);
-          if (count >= GIF_CAPTURE_FRAMES) {
-            capture.active = false;
-            const recorded = capture.frames;
-            capture.frames = [];
+          const size = gifFrameSize(width, height, Math.round(shownCanvas.width / width));
+          const gifCanvas = (gifCanvasRef.current ??= document.createElement('canvas'));
+          if (gifCanvas.width !== size.width) gifCanvas.width = size.width;
+          if (gifCanvas.height !== size.height) gifCanvas.height = size.height;
+          const gifCtx = gifCanvas.getContext('2d', { willReadFrequently: true });
+          if (!gifCtx) return null;
+          gifCtx.imageSmoothingQuality = 'high';
+          gifCtx.drawImage(shownCanvas, 0, 0, size.width, size.height);
+          const { data } = gifCtx.getImageData(0, 0, size.width, size.height);
+          frames.push({ ...size, data });
+          const total = loop ? loop.times.length : GIF_BURST_FRAMES;
+          setGifProgress({ done: frames.length, total });
+          if (frames.length >= total) {
+            gifCaptureRef.current = null;
             setGifProgress(null);
-            try {
-              const maxColors = mode === 'risograph' ? 32 : Math.max(2, paletteRgb.length);
-              const bytes = encodeRgbaGif(recorded, maxColors);
-              triggerDownload(
-                new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }),
-                `dither-${mode === 'risograph' ? 'riso' : algorithmA}.gif`,
-              );
-            } catch (err) {
-              setMediaNotice(
-                err instanceof Error ? err.message : 'GIF export failed',
-              );
-            }
+            resumeAfterGif(video, capture);
+            void saveGif(
+              frames,
+              loop?.delayMs ?? GIF_FRAME_MS,
+              `dither-${mode === 'risograph' ? 'riso' : algorithmA}.gif`,
+              isGlowing ? GLOW_GIF_COLORS : undefined,
+            );
           }
+        }
+        const next = loop?.times[frames.length];
+        if (gifCaptureRef.current && next !== undefined) {
+          // Drawn again once the video gets there. Playing or scrubbing meanwhile is undone.
+          video.pause();
+          video.currentTime = next;
         }
       }
 
@@ -748,6 +800,7 @@ export function App() {
       algorithmA,
       blocks,
       blocksEnabled,
+      glow,
       gradientEnabled,
       gradientStops,
       halftoneAngle,
@@ -761,6 +814,7 @@ export function App() {
       preprocess,
       riso,
       sCurve,
+      saveGif,
       serpentine,
       sharpenAmount,
       stencil,
@@ -792,7 +846,10 @@ export function App() {
         mode === 'risograph' || transparentInk === null ? undefined : paletteRgb[transparentInk];
       exportBufferToPng(
         ink ? knockOutColor(frame, ink) : frame,
-        Math.max(1, preprocess.pixelScale),
+        // A glowing frame is already enlarged.
+        glow > 0 && mode !== 'risograph'
+          ? Math.max(1, Math.round(preprocess.pixelScale / GLOW_SCALE))
+          : Math.max(1, preprocess.pixelScale),
         `dither-${mode === 'risograph' ? 'riso' : algorithmA}-frame.png`,
       );
       return;
@@ -1008,17 +1065,27 @@ export function App() {
 
   const handleCaptureGif = () => {
     if (!videoSource) return;
-    if (gifCaptureRef.current.active) {
-      gifCaptureRef.current.active = false;
-      gifCaptureRef.current.frames = [];
+    const video = videoSource.element;
+    const running = gifCaptureRef.current;
+    if (running) {
+      gifCaptureRef.current = null;
       setGifProgress(null);
+      resumeAfterGif(video, running);
       return;
     }
     setMediaNotice(null);
-    gifCaptureRef.current = { active: true, frames: [], lastCaptureMs: 0 };
-    setGifProgress(0);
-    if (!isPlaying) {
-      void videoSource.element.play().catch(() => {});
+    const plan = videoSource.kind === 'video-file' ? planGifLoop(video.duration) : null;
+    gifCaptureRef.current = {
+      frames: [],
+      lastCaptureMs: 0,
+      loop: plan && { ...plan, resumeAt: video.currentTime, wasPlaying: !video.paused },
+    };
+    setGifProgress({ done: 0, total: plan ? plan.times.length : GIF_BURST_FRAMES });
+    if (plan) {
+      video.pause();
+      video.currentTime = plan.times[0]!;
+    } else if (video.paused) {
+      void video.play().catch(() => {});
     }
   };
 
@@ -1085,17 +1152,26 @@ export function App() {
               <button
                 type="button"
                 className={`btn ${gifProgress !== null ? 'active' : ''}`}
-                title="Capture a 24-frame animated GIF loop from live video/webcam"
+                title={
+                  gifProgress
+                    ? 'Stop and discard this GIF'
+                    : videoSource.kind === 'video-file'
+                      ? 'Save one full loop of the video as an animated GIF'
+                      : `Save the next ${GIF_BURST_FRAMES} frames as an animated GIF`
+                }
+                disabled={isSavingGif || isRecordingWebM}
                 onClick={handleCaptureGif}
               >
-                {gifProgress !== null
-                  ? `GIF ${gifProgress}/${GIF_CAPTURE_FRAMES}`
-                  : 'Capture GIF'}
+                {isSavingGif
+                  ? 'Saving GIF'
+                  : gifProgress
+                    ? `GIF ${gifProgress.done}/${gifProgress.total}`
+                    : 'Capture GIF'}
               </button>
               <button
                 type="button"
                 className={`btn ${isRecordingWebM ? 'danger' : 'primary'}`}
-                disabled={!webmAvailable}
+                disabled={!webmAvailable || gifProgress !== null}
                 title={
                   webmAvailable
                     ? 'Record live dithered canvas to WebM video'
@@ -1779,6 +1855,24 @@ export function App() {
             />
           ) : null}
         </section>
+
+        {videoSource && mode !== 'risograph' ? (
+          <section className="section">
+            <div className="section-header">
+              <span>Glow</span>
+              <span>{glow > 0 ? 'On' : 'Off'}</span>
+            </div>
+            <SliderRow
+              label="Light from Lightest Ink"
+              display={`${Math.round(glow * 100)}%`}
+              value={glow}
+              min={0}
+              max={1}
+              step={0.05}
+              onChange={setGlow}
+            />
+          </section>
+        ) : null}
 
         <section className="section">
           <div className="section-header">

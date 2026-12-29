@@ -18,6 +18,8 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
 - **Stencils** (`src/core/stencil.ts`): print the picture only inside words you type or a lattice of holes, with any ink as the paper around them; included in every export. Words can use installed fonts or a font file, run horizontally or vertically, and have their own spacing, indents, margins and position (`src/core/lettering.ts`)
 - **Color blocks** (`src/core/blocks.ts`): break the picture into flat blocks of mixed sizes before dithering
 - **Loops** (`src/core/loop.ts`): a still in seamless motion (brightness, gradient, or sliding pattern), exported as GIF
+- **Glow** (`src/core/glow.ts`): light spilling from the lightest ink of a video, included in PNG, GIF and WebM exports
+- **Video GIFs** (`src/core/media/gifCapture.ts`): one full loop of a video as a GIF, stepped frame by frame so none are dropped
 - **Transparent ink** (`src/core/transparency.ts`): drop one palette color from the preview and PNG exports
 - **Exports** (`src/core/exporters.ts`): pixel-exact PNG and run-length merged vector SVG
 - **Inputs**: 3 built-in procedural test scenes + file upload, drag-and-drop, and `Ctrl+V` clipboard paste
