@@ -15,7 +15,7 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
 - **Studio modes**: Single (with Before/After wipe), Side-by-Side Algorithm Compare, and Risograph, each with the untouched **Original** alongside on request
 - **Gradient maps** (`src/core/gradientMap.ts`): 2–8 editable shadow-to-highlight color stops, blended in OKLab, applied before dithering or used as a layer
 - **Layers** (`src/core/layers.ts`): color, photo, and gradient layers around the dither, with order, visibility, opacity, and 8 blend modes (still images; included in PNG exports)
-- **Stencils** (`src/core/stencil.ts`): print the picture only inside words you type or a lattice of holes, with any ink as the paper around them; included in every export
+- **Stencils** (`src/core/stencil.ts`): print the picture only inside words you type or a lattice of holes, with any ink as the paper around them; included in every export. Words can use installed fonts or a font file, run horizontally or vertically, and have their own spacing, indents, margins and position (`src/core/lettering.ts`)
 - **Color blocks** (`src/core/blocks.ts`): break the picture into flat blocks of mixed sizes before dithering
 - **Loops** (`src/core/loop.ts`): a still in seamless motion (brightness, gradient, or sliding pattern), exported as GIF
 - **Transparent ink** (`src/core/transparency.ts`): drop one palette color from the preview and PNG exports

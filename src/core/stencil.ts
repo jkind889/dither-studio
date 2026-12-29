@@ -17,19 +17,6 @@ export interface Stencil {
 
 export type StencilShape = 'words' | 'lattice';
 
-export interface WordSettings {
-  /** One row of lettering per line */
-  text: string;
-  /** Share of the picture to fill, 0.2..2. 1 fits it exactly. */
-  size: number;
-  /** Lean in degrees, positive to the right */
-  slant: number;
-  /** Side of the squares the letters are built from, in pixels. 1 keeps them smooth. */
-  chunk: number;
-  /** Stretches every line to the full width, all equally tall */
-  fill: boolean;
-}
-
 export interface LatticeSettings {
   /** Holes from left to right */
   across: number;
@@ -41,76 +28,12 @@ export interface LatticeSettings {
   variety: number;
 }
 
-export const DEFAULT_WORDS: WordSettings = {
-  text: 'SOFT\nNOISE',
-  size: 1,
-  slant: 12,
-  chunk: 1,
-  fill: true,
-};
-
 export const DEFAULT_LATTICE: LatticeSettings = {
   across: 12,
   squareness: 2.4,
   thickness: 0.15,
   variety: 0.6,
 };
-
-/** Tight box around a line's ink, measured from its origin on the baseline */
-export interface LineBox {
-  left: number;
-  right: number;
-  ascent: number;
-  descent: number;
-}
-
-/** Canvas `setTransform` arguments that put a line, drawn at the origin, in its place */
-export type LineTransform = [a: number, b: number, c: number, d: number, e: number, f: number];
-
-/** Paper left on each side at size 1 */
-const MARGIN = 0.04;
-/** Space between lines, as a share of the line height */
-const LINE_GAP = 0.12;
-
-/** Arranges lines of lettering in the middle of a width x height picture. */
-export function layoutWords(
-  lines: LineBox[],
-  width: number,
-  height: number,
-  { size, slant, fill }: Pick<WordSettings, 'size' | 'slant' | 'fill'>,
-): LineTransform[] {
-  if (lines.length === 0) return [];
-  const lean = Math.tan((slant * Math.PI) / 180);
-  const roomX = width * (1 - 2 * MARGIN) * size;
-  const roomY = height * (1 - 2 * MARGIN) * size;
-  const boxes = lines.map((l) => ({
-    ...l,
-    w: Math.max(1e-6, l.right - l.left),
-    h: Math.max(1e-6, l.ascent + l.descent),
-  }));
-  const rows = lines.length + (lines.length - 1) * LINE_GAP;
-
-  const tallest = Math.max(...boxes.map((b) => b.h));
-  const even = Math.min(
-    roomY / (rows * tallest),
-    ...boxes.map((b) => roomX / (b.w + Math.abs(lean) * b.h)),
-  );
-  // A steep slant would leave no width for the letters, so the rows get flatter instead.
-  const filledRow = Math.min(roomY / rows, (roomX * 0.7) / Math.max(1e-6, Math.abs(lean)));
-  const row = fill ? filledRow : even * tallest;
-  const top = (height - row * rows) / 2;
-
-  return boxes.map((b, i) => {
-    const scaleY = fill ? row / b.h : even;
-    const drawn = b.h * scaleY;
-    const scaleX = fill ? (roomX - Math.abs(lean) * drawn) / b.w : even;
-    const middleY = top + row * (i * (1 + LINE_GAP) + 0.5);
-    const baseline = middleY + ((b.ascent - b.descent) * scaleY) / 2;
-    // Leaning about its own middle keeps each line centered.
-    const e = width / 2 - ((b.left + b.right) / 2) * scaleX - lean * (baseline - middleY);
-    return [scaleX, 0, -lean * scaleY, scaleY, e, baseline];
-  });
-}
 
 /** Enlarges a mask into squares of `chunk` pixels, cut off at the picture's edges. */
 export function enlargeMask(

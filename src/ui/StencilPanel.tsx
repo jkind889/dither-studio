@@ -1,18 +1,36 @@
-import type { LatticeSettings, StencilShape, WordSettings } from '../core/stencil';
+import type { Dispatch, SetStateAction } from 'react';
+import type { Margins, WordDirection, WordSettings } from '../core/lettering';
+import type { LatticeSettings, StencilShape } from '../core/stencil';
+import { FontPicker } from './FontPicker';
 import { SliderRow } from './SliderRow';
-import { STENCIL_FONTS, type StencilSettings } from './stencilMask';
+import { canSpaceLetters, type StencilSettings } from './stencilMask';
 
 interface StencilPanelProps {
   settings: StencilSettings;
-  onChange: (settings: StencilSettings) => void;
+  onChange: Dispatch<SetStateAction<StencilSettings>>;
   palette: string[];
 }
+
+const DIRECTIONS: { id: WordDirection; name: string }[] = [
+  { id: 'across', name: 'Horizontal' },
+  { id: 'stacked', name: 'Vertical, stacked letters' },
+  { id: 'down', name: 'Vertical, reading down' },
+  { id: 'up', name: 'Vertical, reading up' },
+];
+
+const SIDES: { id: keyof Margins; name: string }[] = [
+  { id: 'top', name: 'Top' },
+  { id: 'bottom', name: 'Bottom' },
+  { id: 'left', name: 'Left' },
+  { id: 'right', name: 'Right' },
+];
 
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 export function StencilPanel({ settings, onChange, palette }: StencilPanelProps) {
   const { shape, font, words, lattice, invert, paper } = settings;
-  const update = (patch: Partial<StencilSettings>) => onChange({ ...settings, ...patch });
+  // Fonts arrive late, so patches go onto the settings of that moment.
+  const update = (patch: Partial<StencilSettings>) => onChange((s) => ({ ...s, ...patch }));
   const setWords = (patch: Partial<WordSettings>) => update({ words: { ...words, ...patch } });
   const setLattice = (patch: Partial<LatticeSettings>) =>
     update({ lattice: { ...lattice, ...patch } });
@@ -38,7 +56,7 @@ export function StencilPanel({ settings, onChange, palette }: StencilPanelProps)
             className="stencil-text"
             aria-label="Stencil words"
             rows={3}
-            maxLength={120}
+            maxLength={300}
             spellCheck={false}
             value={words.text}
             onChange={(e) => setWords({ text: e.target.value })}
@@ -46,19 +64,38 @@ export function StencilPanel({ settings, onChange, palette }: StencilPanelProps)
           {words.text.trim() === '' ? (
             <p className="hint">Type something to cut the picture into letters.</p>
           ) : null}
+          <FontPicker font={font} onChange={(next) => update({ font: next })} />
           <select
-            value={font}
-            aria-label="Lettering"
-            onChange={(e) =>
-              update({ font: STENCIL_FONTS.find((f) => f.id === e.target.value)!.id })
-            }
+            value={words.direction}
+            aria-label="Text direction"
+            onChange={(e) => setWords({ direction: e.target.value as WordDirection })}
           >
-            {STENCIL_FONTS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
+            {DIRECTIONS.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
               </option>
             ))}
           </select>
+          <div className="field-pair">
+            <select
+              value={words.alignX}
+              aria-label="Horizontal position"
+              onChange={(e) => setWords({ alignX: Number(e.target.value) })}
+            >
+              <option value={0}>Left</option>
+              <option value={0.5}>Center</option>
+              <option value={1}>Right</option>
+            </select>
+            <select
+              value={words.alignY}
+              aria-label="Vertical position"
+              onChange={(e) => setWords({ alignY: Number(e.target.value) })}
+            >
+              <option value={0}>Top</option>
+              <option value={0.5}>Middle</option>
+              <option value={1}>Bottom</option>
+            </select>
+          </div>
           <SliderRow
             label="Letter Size"
             display={percent(words.size)}
@@ -68,6 +105,50 @@ export function StencilPanel({ settings, onChange, palette }: StencilPanelProps)
             value={words.size}
             onChange={(size) => setWords({ size })}
           />
+          {words.direction === 'stacked' || canSpaceLetters() ? (
+            <SliderRow
+              label="Letter Spacing"
+              display={percent(words.letterSpacing)}
+              min={-0.1}
+              max={1}
+              step={0.01}
+              value={words.letterSpacing}
+              onChange={(letterSpacing) => setWords({ letterSpacing })}
+            />
+          ) : null}
+          <SliderRow
+            label="Line Spacing"
+            display={percent(words.lineSpacing)}
+            min={-0.3}
+            max={1.5}
+            step={0.01}
+            value={words.lineSpacing}
+            onChange={(lineSpacing) => setWords({ lineSpacing })}
+          />
+          <SliderRow
+            label="Indent"
+            display={percent(words.indent)}
+            min={0}
+            max={0.25}
+            step={0.01}
+            value={words.indent}
+            onChange={(indent) => setWords({ indent })}
+          />
+          <p className="hint">Start a line with spaces to indent it by this much per space.</p>
+          <div className="field-pair">
+            {SIDES.map(({ id, name }) => (
+              <SliderRow
+                key={id}
+                label={`${name} Margin`}
+                display={percent(words.margins[id])}
+                min={0}
+                max={0.45}
+                step={0.01}
+                value={words.margins[id]}
+                onChange={(v) => setWords({ margins: { ...words.margins, [id]: v } })}
+              />
+            ))}
+          </div>
           <SliderRow
             label="Slant"
             display={`${words.slant}°`}
@@ -89,10 +170,18 @@ export function StencilPanel({ settings, onChange, palette }: StencilPanelProps)
           <label className="checkbox-row">
             <input
               type="checkbox"
-              checked={words.fill}
-              onChange={(e) => setWords({ fill: e.target.checked })}
+              checked={words.direction === 'stacked' ? words.fillStacked : words.fill}
+              onChange={(e) =>
+                setWords(
+                  words.direction === 'stacked'
+                    ? { fillStacked: e.target.checked }
+                    : { fill: e.target.checked },
+                )
+              }
             />
-            <span>Stretch lines to fill</span>
+            <span>
+                {words.direction === 'stacked' ? 'Stretch letters to fill' : 'Stretch lines to fill'}
+              </span>
           </label>
         </>
       ) : null}

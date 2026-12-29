@@ -3,27 +3,33 @@ import {
   enlargeMask,
   invertMask,
   latticeMask,
-  layoutWords,
   type LatticeSettings,
   type StencilMask,
   type StencilShape,
-  type WordSettings,
 } from '../core/stencil';
+import { FONT_PX, layoutWords, splitLines, type WordSettings } from '../core/lettering';
 
-export const STENCIL_FONTS = [
+export interface StencilFont {
+  id: string;
+  name: string;
+  css: string;
+  weight: number;
+  /** PostScript name of the chosen style, for installed fonts */
+  style?: string;
+}
+
+export const STENCIL_FONTS: [StencilFont, ...StencilFont[]] = [
   { id: 'poster', name: 'Poster', css: 'Impact, "Arial Narrow", sans-serif', weight: 400 },
   { id: 'grotesk', name: 'Grotesk', css: '"Arial Black", Arial, sans-serif', weight: 900 },
   { id: 'serif', name: 'Serif', css: 'Georgia, "Times New Roman", serif', weight: 400 },
   { id: 'serif-bold', name: 'Serif Bold', css: 'Georgia, "Times New Roman", serif', weight: 700 },
   { id: 'mono', name: 'Typewriter', css: '"Courier New", Courier, monospace', weight: 700 },
-] as const;
-
-export type StencilFontId = (typeof STENCIL_FONTS)[number]['id'];
+];
 
 export interface StencilSettings {
   /** Null when no stencil is used */
   shape: StencilShape | null;
-  font: StencilFontId;
+  font: StencilFont;
   words: WordSettings;
   lattice: LatticeSettings;
   invert: boolean;
@@ -31,39 +37,51 @@ export interface StencilSettings {
   paper: number | null;
 }
 
-/** Letters are measured at this size and then scaled into place. */
-const FONT_PX = 200;
+/** Not every browser can space the letters of a line apart. */
+export const canSpaceLetters = () => 'letterSpacing' in CanvasRenderingContext2D.prototype;
+
+/** Splits into letters as people see them, so accents and emoji stay whole. */
+const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 function wordMask(
   width: number,
   height: number,
   settings: WordSettings,
-  fontId: StencilFontId,
+  { css, weight }: StencilFont,
 ): StencilMask | null {
-  const lines = settings.text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = splitLines(settings.text);
   if (lines.length === 0) return null;
-  const { chunk } = settings;
+  const { chunk, direction, letterSpacing } = settings;
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(width / chunk);
   canvas.height = Math.ceil(height / chunk);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   if (!ctx) return null;
 
-  const { css, weight } = STENCIL_FONTS.find((f) => f.id === fontId)!;
   ctx.font = `${weight} ${FONT_PX}px ${css}`;
-  const boxes = lines.map((line) => {
-    const m = ctx.measureText(line);
-    return {
-      left: -m.actualBoundingBoxLeft,
-      right: m.actualBoundingBoxRight,
-      ascent: m.actualBoundingBoxAscent,
-      descent: m.actualBoundingBoxDescent,
-    };
-  });
+  const stacked = direction === 'stacked';
+  if (!stacked && canSpaceLetters()) ctx.letterSpacing = `${letterSpacing * FONT_PX}px`;
+  const runs = lines.map(({ text }) =>
+    stacked ? Array.from(letters.segment(text), (s) => s.segment) : [text],
+  );
+  const measured = lines.map(({ indent }, i) => ({
+    indent,
+    boxes: runs[i]!.map((run) => {
+      const m = ctx.measureText(run);
+      return {
+        left: -m.actualBoundingBoxLeft,
+        right: m.actualBoundingBoxRight,
+        ascent: m.actualBoundingBoxAscent,
+        descent: m.actualBoundingBoxDescent,
+      };
+    }),
+  }));
   // Measured in chunks, so the lettering keeps its size and place whatever the chunk.
-  layoutWords(boxes, width / chunk, height / chunk, settings).forEach((transform, i) => {
-    ctx.setTransform(...transform);
-    ctx.fillText(lines[i]!, 0, 0);
+  layoutWords(measured, width / chunk, height / chunk, settings).forEach((line, i) => {
+    line.forEach((transform, j) => {
+      ctx.setTransform(...transform);
+      ctx.fillText(runs[i]![j]!, 0, 0);
+    });
   });
 
   const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);

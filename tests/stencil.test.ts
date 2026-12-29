@@ -9,10 +9,7 @@ import {
   enlargeMask,
   invertMask,
   latticeMask,
-  layoutWords,
   resolvePaper,
-  type LineBox,
-  type LineTransform,
   type StencilMask,
 } from '../src/core/stencil';
 import type { AlgorithmId } from '../src/core/types';
@@ -104,65 +101,6 @@ describe('latticeMask', () => {
       const mask = lattice({ across, variety: 1, thickness: 1 });
       expect(mask.data.every((v) => v === 0 || v === 1)).toBe(true);
     }
-  });
-});
-
-describe('layoutWords', () => {
-  const wide: LineBox = { left: 4, right: 304, ascent: 140, descent: 2 };
-  const short: LineBox = { left: -3, right: 90, ascent: 100, descent: 40 };
-  const settings = { size: 1, slant: 0, fill: false };
-
-  /** Where a line's box ends up: the extremes of its four corners */
-  function bounds({ left, right, ascent, descent }: LineBox, t: LineTransform) {
-    const corners = [left, right].flatMap((x) =>
-      [-ascent, descent].map((y) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]]),
-    );
-    const xs = corners.map((c) => c[0]!);
-    const ys = corners.map((c) => c[1]!);
-    return {
-      x0: Math.min(...xs),
-      x1: Math.max(...xs),
-      y0: Math.min(...ys),
-      y1: Math.max(...ys),
-    };
-  }
-
-  it.each([
-    [0, false],
-    [25, false],
-    [-40, true],
-    [12, true],
-  ])('keeps slanted lines centered and inside the picture (slant=%i, fill=%s)', (slant, fill) => {
-    const lines = [wide, short];
-    const placed = layoutWords(lines, 320, 240, { ...settings, slant, fill });
-    const all = lines.map((l, i) => bounds(l, placed[i]!));
-    for (const { x0, x1, y0, y1 } of all) {
-      expect(x0).toBeGreaterThanOrEqual(0);
-      expect(x1).toBeLessThanOrEqual(320);
-      expect(y0).toBeGreaterThanOrEqual(0);
-      expect(y1).toBeLessThanOrEqual(240);
-      expect((x0 + x1) / 2).toBeCloseTo(160, 5);
-    }
-    expect(all[1]!.y0).toBeGreaterThan(all[0]!.y1);
-  });
-
-  it('keeps proportions unless told to fill', () => {
-    const [a, , , d] = layoutWords([wide], 320, 240, settings)[0]!;
-    expect(a).toBeCloseTo(d);
-    const lines = [wide, short];
-    const filled = layoutWords(lines, 320, 240, { ...settings, fill: true });
-    const [first, second] = lines.map((l, i) => bounds(l, filled[i]!));
-    expect(first!.x1 - first!.x0).toBeCloseTo(second!.x1 - second!.x0);
-    expect(first!.y1 - first!.y0).toBeCloseTo(second!.y1 - second!.y0);
-  });
-
-  it('leans to the right for a positive slant', () => {
-    // Canvas y points down, so the tops of the letters have a negative y.
-    expect(layoutWords([wide], 320, 240, { ...settings, slant: 20 })[0]![2]).toBeLessThan(0);
-  });
-
-  it('has nothing to place without lines', () => {
-    expect(layoutWords([], 320, 240, settings)).toEqual([]);
   });
 });
 

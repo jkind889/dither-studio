@@ -71,7 +71,8 @@ import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
 import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
 import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
-import { DEFAULT_LATTICE, DEFAULT_WORDS, resolvePaper } from './core/stencil';
+import { DEFAULT_WORDS } from './core/lettering';
+import { DEFAULT_LATTICE, resolvePaper } from './core/stencil';
 import { knockOutColor } from './core/transparency';
 import type {
   AlgorithmId,
@@ -94,7 +95,7 @@ import { LayersPanel } from './ui/LayersPanel';
 import { MotionPanel } from './ui/MotionPanel';
 import { PatternEditor } from './ui/PatternEditor';
 import { RenameField } from './ui/RenameField';
-import { buildStencilMask, paperCutout, type StencilSettings } from './ui/stencilMask';
+import { buildStencilMask, paperCutout, STENCIL_FONTS, type StencilSettings } from './ui/stencilMask';
 import { StencilPanel } from './ui/StencilPanel';
 import { usePaletteBook } from './ui/usePaletteBook';
 import { usePatternBook } from './ui/usePatternBook';
@@ -131,7 +132,7 @@ const LUMINANCE_ONLY_ALGORITHMS = new Set<AlgorithmId>([
 
 const DEFAULT_STENCIL: StencilSettings = {
   shape: null,
-  font: 'poster',
+  font: STENCIL_FONTS[0],
   words: DEFAULT_WORDS,
   lattice: DEFAULT_LATTICE,
   invert: false,

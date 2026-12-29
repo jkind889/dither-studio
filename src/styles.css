@@ -326,6 +326,12 @@ input[type='checkbox']:checked {
   border-color: var(--border-strong);
 }
 
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px 10px;
+}
+
 .checkbox-row {
   display: flex;
   align-items: center;
