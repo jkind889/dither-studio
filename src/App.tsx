@@ -265,7 +265,7 @@ export function App() {
   const pattern = patterns.grid;
 
   const [riso, setRiso] = useState<RisoConfig>(DEFAULT_RISO_CONFIG);
-  /** Light spilling from the lightest ink of a video, 0 (off) to 1 */
+  /** Light spilling from the lightest ink, 0 (off) to 1 */
   const [glow, setGlow] = useState(0);
   const [wipePercent, setWipePercent] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -446,8 +446,8 @@ export function App() {
   /** The single, left (A) or Risograph preview: the one that exports are made from */
   const main = useStillRender(ditherInputA ?? risoInput);
   const second = useStillRender(inputB);
-  const mainPicture = useFinishedPicture(main.shown, layers, gradientStops, transparentInk);
-  const secondPicture = useFinishedPicture(second.shown, layers, gradientStops, transparentInk);
+  const mainPicture = useFinishedPicture(main.shown, layers, gradientStops, transparentInk, glow);
+  const secondPicture = useFinishedPicture(second.shown, layers, gradientStops, transparentInk, glow);
   const [motion, setMotion] = useState<LoopMotion | null>(null);
   const [loopSeconds, setLoopSeconds] = useState(2);
   const [isSavingLoop, setIsSavingLoop] = useState(false);
@@ -457,9 +457,9 @@ export function App() {
       motion &&
       supportsMotion(motion, algorithmA) &&
       ditherInputA?.kind === 'dither'
-        ? { still: ditherInputA, motion, gradientStops, layers, transparentInk }
+        ? { still: ditherInputA, motion, gradientStops, layers, transparentInk, glow }
         : null,
-    [mode, motion, algorithmA, ditherInputA, gradientStops, layers, transparentInk],
+    [mode, motion, algorithmA, ditherInputA, gradientStops, layers, transparentInk, glow],
   );
   const loopRender = useLoopRender(loopInput);
   const [queuedExport, setQueuedExport] = useState<PreviewExport | null>(null);
@@ -900,9 +900,11 @@ export function App() {
       return;
     }
     if (!mainPicture) return;
+    // A glowing picture is already enlarged.
+    const enlarged = mainPicture.width / (main.shown?.buffer.width ?? mainPicture.width);
     exportBufferToPng(
       mainPicture,
-      Math.max(1, preprocess.pixelScale),
+      Math.max(1, Math.round(preprocess.pixelScale / enlarged)),
       `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`,
     );
   };
@@ -1041,7 +1043,9 @@ export function App() {
       const bytes = await encodeLoopGifAsync({
         frames: loop.frames,
         delayMs: (loopSeconds * 1000) / LOOP_FRAME_COUNT,
-        scale: Math.max(1, pixelScale),
+        // Glowing frames are already enlarged.
+        scale: glow > 0 ? 1 : Math.max(1, pixelScale),
+        maxColors: glow > 0 ? GLOW_GIF_COLORS : undefined,
       });
       triggerDownload(
         new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }),
@@ -1337,7 +1341,7 @@ export function App() {
 
         {mode !== 'risograph' ? (
           <>
-            <LooksPanel settings={lookSettings} onApply={applyLook} isStill={isStill} />
+            <LooksPanel settings={lookSettings} onApply={applyLook} />
 
             <section className="section">
               <div className="section-header">
@@ -1904,7 +1908,7 @@ export function App() {
           ) : null}
         </section>
 
-        {videoSource && mode !== 'risograph' ? (
+        {mode !== 'risograph' ? (
           <section className="section">
             <div className="section-header">
               <span>Glow</span>
@@ -1919,6 +1923,9 @@ export function App() {
               step={0.05}
               onChange={setGlow}
             />
+            {isStill && glow > 0 ? (
+              <p className="hint">PNG and GIF exports include the glow. SVG and PSD do not.</p>
+            ) : null}
           </section>
         ) : null}
 

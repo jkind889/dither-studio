@@ -3,6 +3,13 @@ import type { PixelBuffer, RGB } from './types';
 
 /** Glowing pictures are drawn this many times larger, so the light can be softer than the pixels. */
 export const GLOW_SCALE = 4;
+/** Longest side of a glowing still. Large pictures are enlarged less to stay within it. */
+const MAX_GLOW_SIDE = 1920;
+
+/** How many times larger to draw a glowing still */
+export function stillGlowScale(width: number, height: number, maxSide = MAX_GLOW_SIDE): number {
+  return Math.max(1, Math.min(GLOW_SCALE, Math.floor(maxSide / Math.max(width, height))));
+}
 
 /** Reach of the bright rim and of the wide haze around it, in dithered pixels */
 const RIM_RADIUS = 1;
@@ -51,24 +58,48 @@ function blur(source: Float32Array, width: number, height: number, radius: numbe
   return out;
 }
 
-/**
- * The light that pixels of one ink give off: that ink everywhere, with the brightness in alpha.
- * Meant to be added on top of the picture it was made from, which stays as it is.
- */
-export function glowLayer({ width, height, data }: PixelBuffer, ink: RGB): PixelBuffer {
-  const lit = new Float32Array(width * height);
-  for (let i = 0, p = 0; i < lit.length; i++, p += 4) {
-    if (data[p] === ink.r && data[p + 1] === ink.g && data[p + 2] === ink.b) lit[i] = 1;
-  }
-  const rim = blur(lit, width, height, RIM_RADIUS);
-  const haze = blur(lit, width, height, HAZE_RADIUS);
+/** The bright rim and the wide haze together */
+function spread(source: Float32Array, width: number, height: number): Float32Array {
+  const out = blur(source, width, height, RIM_RADIUS);
+  const haze = blur(source, width, height, HAZE_RADIUS);
+  for (let i = 0; i < out.length; i++) out[i] = RIM_SHARE * out[i]! + HAZE_SHARE * haze[i]!;
+  return out;
+}
 
-  const out = new Uint8ClampedArray(data.length);
+/**
+ * The light that pixels of one ink give off, with its brightness in alpha. Meant to be added on
+ * top of the picture, which stays as it is.
+ *
+ * `finished` is the same picture after layers and transparency. The light takes its colors, so a
+ * tinted ink gives tinted light, and one that was removed gives none.
+ */
+export function glowLayer(
+  dithered: PixelBuffer,
+  ink: RGB,
+  finished: PixelBuffer = dithered,
+): PixelBuffer {
+  const { width, height, data } = dithered;
+  const lit = new Float32Array(width * height);
+  let isTinted = false;
   for (let i = 0, p = 0; i < lit.length; i++, p += 4) {
-    out[p] = ink.r;
-    out[p + 1] = ink.g;
-    out[p + 2] = ink.b;
-    out[p + 3] = 255 * (RIM_SHARE * rim[i]! + HAZE_SHARE * haze[i]!);
+    if (data[p] !== ink.r || data[p + 1] !== ink.g || data[p + 2] !== ink.b) continue;
+    lit[i] = finished.data[p + 3]! / 255;
+    isTinted ||=
+      finished.data[p] !== ink.r ||
+      finished.data[p + 1] !== ink.g ||
+      finished.data[p + 2] !== ink.b;
   }
+
+  const light = spread(lit, width, height);
+  const out = new Uint8ClampedArray(data.length);
+  [ink.r, ink.g, ink.b].forEach((value, channel) => {
+    const colored = isTinted
+      ? spread(lit.map((l, i) => l * finished.data[i * 4 + channel]!), width, height)
+      : null;
+    for (let i = 0; i < light.length; i++) {
+      out[i * 4 + channel] = !colored ? value : light[i]! > 0 ? colored[i]! / light[i]! : 0;
+    }
+  });
+  for (let i = 0; i < light.length; i++) out[i * 4 + 3] = 255 * light[i]!;
   return { width, height, data: out };
 }

@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { finishPicture } from '../core/finishPicture';
+import { lightestInk } from '../core/glow';
 import { applyGradientMap, type GradientStop } from '../core/gradientMap';
 import type { StudioLayer } from '../core/layers';
 import { changedShare, LOOP_FRAME_COUNT, loopFrame, type LoopMotion } from '../core/loop';
+import { MAX_GIF_SIDE } from '../core/media/gifCapture';
 import { applyStencil } from '../core/stencil';
 import type { PixelBuffer } from '../core/types';
 import { DitherWorkerClient } from '../core/worker';
+import { glowPicture } from './drawGlow';
 import { preparePhotoLayer, type StillInput } from './useStillRender';
 
 /** Everything a loop depends on. A new object means the settings changed. */
@@ -15,6 +18,8 @@ export interface LoopInput {
   gradientStops: GradientStop[];
   layers: StudioLayer[];
   transparentInk: number | null;
+  /** 0 for none. Glowing frames are enlarged. */
+  glow: number;
 }
 
 export interface Loop {
@@ -36,7 +41,7 @@ const START_DELAY_MS = 150;
 
 async function renderLoop(
   client: DitherWorkerClient,
-  { still, motion, gradientStops, layers, transparentInk }: LoopInput,
+  { still, motion, gradientStops, layers, transparentInk, glow }: LoopInput,
   isLive: () => boolean,
   onProgress: (count: number) => void,
 ): Promise<Loop | null> {
@@ -44,7 +49,9 @@ async function renderLoop(
   const has = (kind: StudioLayer['kind']) => layers.some((l) => l.kind === kind);
   const photo = has('photo') ? preparePhotoLayer(still) : null;
   const transparent = transparentInk === null ? undefined : options.palette[transparentInk];
+  const ink = lightestInk(options.palette);
   const frames: PixelBuffer[] = [];
+  const plain: PixelBuffer[] = [];
 
   for (let i = 0; i < LOOP_FRAME_COUNT; i++) {
     const phase = i / LOOP_FRAME_COUNT;
@@ -55,13 +62,15 @@ async function renderLoop(
       ? applyGradientMap(toned, gradientStops, motion === 'gradient' ? phase : 0)
       : null;
     const { buffer } = stencil ? applyStencil(result, stencil) : result;
-    frames.push(finishPicture(buffer, { layers, transparent, photo, gradient }));
+    const finished = finishPicture(buffer, { layers, transparent, photo, gradient });
+    plain.push(finished);
+    frames.push(glow > 0 ? glowPicture(finished, buffer, ink, glow, MAX_GIF_SIDE) : finished);
     onProgress(i + 1);
   }
 
   const shimmer =
-    frames.reduce((sum, f, i) => sum + changedShare(f, frames[(i + 1) % frames.length]!), 0) /
-    frames.length;
+    plain.reduce((sum, f, i) => sum + changedShare(f, plain[(i + 1) % plain.length]!), 0) /
+    plain.length;
   return { frames, shimmer };
 }
 

@@ -27,11 +27,9 @@ interface LooksPanelProps {
   /** What the studio is set to now */
   settings: LookSettings;
   onApply: (settings: LookSettings, name: string) => void;
-  /** Stills are shown without glow */
-  isStill: boolean;
 }
 
-export function LooksPanel({ settings, onApply, isStill }: LooksPanelProps) {
+export function LooksPanel({ settings, onApply }: LooksPanelProps) {
   const { book, setBook, isSaved } = useSavedBook(CONFIG);
   const [isRenaming, setIsRenaming] = useState(false);
   /** The studio as it was before a look replaced it */
@@ -142,9 +140,6 @@ export function LooksPanel({ settings, onApply, isStill }: LooksPanelProps) {
           Undo look
         </button>
       </div>
-      {isStill && isInUse && settings.glow > 0 ? (
-        <p className="hint">This look glows on videos. Stills are shown without it.</p>
-      ) : null}
       {!isSaved ? <p className="hint">This browser is not saving your looks.</p> : null}
     </section>
   );

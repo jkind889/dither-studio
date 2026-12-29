@@ -19,7 +19,7 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
 - **Color blocks** (`src/core/blocks.ts`): break the picture into flat blocks of mixed sizes before dithering
 - **Loops** (`src/core/loop.ts`): a still in seamless motion (brightness, gradient, or sliding pattern), exported as GIF
 - **Looks** (`src/core/looks.ts`): one choice sets engine, pattern, palette, gradient, strength, glow and pixel scale together; save your own in the browser
-- **Glow** (`src/core/glow.ts`): light spilling from the lightest ink of a video, included in PNG, GIF and WebM exports
+- **Glow** (`src/core/glow.ts`): light spilling from the lightest ink, included in PNG, GIF and WebM exports
 - **Video GIFs** (`src/core/media/gifCapture.ts`): one full loop of a video as a GIF, stepped frame by frame so none are dropped
 - **Transparent ink** (`src/core/transparency.ts`): drop one palette color from the preview and PNG exports
 - **Exports** (`src/core/exporters.ts`): pixel-exact PNG and run-length merged vector SVG

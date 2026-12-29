@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { glowLayer, lightestInk } from '../src/core/glow';
+import { GLOW_SCALE, glowLayer, lightestInk, stillGlowScale } from '../src/core/glow';
 import type { PixelBuffer, RGB } from '../src/core/types';
 
 const DARK: RGB = { r: 5, g: 0, b: 40 };
@@ -49,5 +49,29 @@ describe('glow', () => {
     const before = Array.from(tiny.data);
     expect(glowLayer(tiny, LIGHT).data).toHaveLength(16);
     expect(Array.from(tiny.data)).toEqual(before);
+  });
+
+  it('takes on the color a layer gave the ink', () => {
+    const dithered = picture(21, [[10, 10]]);
+    const tinted = picture(21, []);
+    tinted.data.set([200, 40, 40, 255], (10 * 21 + 10) * 4);
+    const layer = glowLayer(dithered, LIGHT, tinted);
+    const at = (10 * 21 + 12) * 4;
+    expect(Array.from(layer.data.slice(at, at + 3))).toEqual([200, 40, 40]);
+    expect(alphaAt(layer, 12, 10)).toBe(alphaAt(glowLayer(dithered, LIGHT), 12, 10));
+  });
+
+  it('gives no light from an ink that was made transparent', () => {
+    const dithered = picture(21, [[10, 10]]);
+    const cut = picture(21, []);
+    cut.data[(10 * 21 + 10) * 4 + 3] = 0;
+    expect(alphaAt(glowLayer(dithered, LIGHT, cut), 11, 10)).toBe(0);
+  });
+
+  it('enlarges large stills less', () => {
+    expect(stillGlowScale(320, 180)).toBe(GLOW_SCALE);
+    expect(stillGlowScale(960, 720)).toBe(2);
+    expect(stillGlowScale(4000, 100)).toBe(1);
+    expect(stillGlowScale(320, 180, 720)).toBe(2);
   });
 });

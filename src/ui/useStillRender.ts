@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HalftoneSpotShape } from '../core/algorithms/halftoneShapes';
 import { finishPicture } from '../core/finishPicture';
+import { lightestInk } from '../core/glow';
 import { applyGradientMap, type GradientStop } from '../core/gradientMap';
 import type { StudioLayer } from '../core/layers';
 import { preprocessBuffer } from '../core/preprocess';
 import { applyStencil, type Stencil } from '../core/stencil';
 import type { DitherOptions, DitherResult, PixelBuffer, RisoConfig } from '../core/types';
 import { DitherWorkerClient, LatestRenderer } from '../core/worker';
+import { glowPicture } from './drawGlow';
 
 /** Everything one render depends on. A new object means the settings changed. */
 export type StillInput = {
@@ -115,14 +117,16 @@ export function preparePhotoLayer({
 }
 
 /**
- * Finishes a render with transparency and layers. Photo and gradient layers come from the
- * render's own settings, so they always match its size.
+ * Finishes a render with transparency, layers and glow. Photo and gradient layers come from the
+ * render's own settings, so they always match its size. A glowing picture comes back enlarged.
  */
 export function useFinishedPicture(
   render: StillRender | null,
   layers: StudioLayer[],
   gradientStops: GradientStop[],
   transparentInk: number | null,
+  /** 0 for none */
+  glow: number,
 ): PixelBuffer | null {
   const input = render?.input;
   const original = input?.original;
@@ -140,10 +144,15 @@ export function useFinishedPicture(
     [toned, gradientStops, hasGradient],
   );
 
-  return useMemo(() => {
+  const finished = useMemo(() => {
     if (!render) return null;
     const transparent =
       transparentInk === null ? undefined : render.dither?.palette[transparentInk];
     return finishPicture(render.buffer, { layers, transparent, photo, gradient });
   }, [render, layers, transparentInk, photo, gradient]);
+
+  return useMemo(() => {
+    if (!finished || !render?.dither || glow === 0) return finished;
+    return glowPicture(finished, render.buffer, lightestInk(render.dither.palette), glow);
+  }, [finished, render, glow]);
 }

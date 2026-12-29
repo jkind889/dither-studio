@@ -31,7 +31,7 @@ export interface LookSettings {
   useOklab: boolean;
   mixInks: boolean;
   pixelScale: number;
-  /** Light from the lightest ink, 0 to 1. Only videos show it. */
+  /** Light from the lightest ink, 0 to 1 */
   glow: number;
   inks: string[];
   /** Null when the gradient map is off */
