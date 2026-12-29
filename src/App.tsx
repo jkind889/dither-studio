@@ -40,6 +40,12 @@ import {
 import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
 import { GIF_FRAME_MS, gifFrameSize, planGifLoop, type GifLoopPlan } from './core/media/gifCapture';
 import {
+  DEFAULT_MOTION_LIGHT,
+  leadIn,
+  MotionLight,
+  type MotionLightSettings,
+} from './core/media/motionLight';
+import {
   computeVideoTargetDimensions,
   isWebcamSupported,
   requestWebcamStream,
@@ -158,6 +164,9 @@ interface GifCapture {
   loop: (GifLoopPlan & { resumeAt: number; wasPlaying: boolean }) | null;
 }
 
+/** Screen refreshes to wait after a jump during playback, instead of flashing an unlit frame */
+const MAX_UNLIT_REFRESHES = 6;
+
 /** Puts a video back to where it was before a GIF was captured from it. */
 function resumeAfterGif(video: HTMLVideoElement, { loop }: GifCapture) {
   if (!loop) return;
@@ -268,6 +277,8 @@ export function App() {
   const [riso, setRiso] = useState<RisoConfig>(DEFAULT_RISO_CONFIG);
   /** Light spilling from the lightest ink, 0 (off) to 1 */
   const [glow, setGlow] = useState(0);
+  /** Lights up what moves in a video */
+  const [motionLight, setMotionLight] = useState<MotionLightSettings>(DEFAULT_MOTION_LIGHT);
   const [wipePercent, setWipePercent] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
@@ -293,6 +304,13 @@ export function App() {
   const isExportingPlatesRef = useRef(false);
   const gifCaptureRef = useRef<GifCapture | null>(null);
   const gifCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const motionLightRef = useRef(new MotionLight());
+  const unlitRefreshesRef = useRef(0);
+  /**
+   * A paused video that jumped is being stepped up to its new position, to see what moves there.
+   * `expected` is where it was last sent, `rest` where it goes next.
+   */
+  const leadInRef = useRef<{ expected: number; rest: number[] } | null>(null);
 
   const webcamAvailable = useMemo(() => isWebcamSupported(), []);
   const webmAvailable = useMemo(() => isWebMRecordingSupported(), []);
@@ -313,7 +331,10 @@ export function App() {
     if (!videoSource) return;
     const { element, objectUrl, stream } = videoSource;
 
-    const onTimeUpdate = () => setVideoTime(element.currentTime);
+    const onTimeUpdate = () => {
+      // The timeline should not twitch while the video is stepped behind the scenes.
+      if (!leadInRef.current) setVideoTime(element.currentTime);
+    };
     const onDurationChange = () => setVideoDuration(element.duration);
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
@@ -346,6 +367,8 @@ export function App() {
       setIsRecordingWebM(false);
     }
     gifCaptureRef.current = null;
+    motionLightRef.current.reset();
+    leadInRef.current = null;
     setGifProgress(null);
     setVideoSource(null);
     setVideoMetrics(null);
@@ -660,8 +683,10 @@ export function App() {
       if (!ctx) return null;
 
       const mirror = videoSource?.kind === 'webcam';
+      const isMotionLit = motionLight.amount > 0;
       const canUseGpu =
         webglAvailable &&
+        !isMotionLit &&
         sharpenAmount === 0 &&
         sCurve === 0 &&
         !gradientEnabled &&
@@ -721,7 +746,46 @@ export function App() {
         scratchCanvasRef.current = scratch;
         const sampled = sampleVideoFrameToBuffer(video, scratch, width, height);
         if (!sampled) return null;
-        const prep = preprocessBuffer(sampled, { ...preprocess, pixelScale: 1 });
+        let scene = sampled;
+        const light = motionLightRef.current;
+        if (isMotionLit) {
+          if (video.seeking) return null;
+          const at = video.currentTime;
+          // Playing or scrubbing meanwhile takes over.
+          if (leadInRef.current && Math.abs(at - leadInRef.current.expected) > 0.02) {
+            leadInRef.current = null;
+          }
+          const hasPast = light.see(sampled, at, motionLight.trail);
+          if (!hasPast && !leadInRef.current && video.paused) {
+            const [first, ...rest] = leadIn(at, video.duration);
+            if (first !== undefined) {
+              light.reset();
+              leadInRef.current = { expected: first, rest };
+              video.currentTime = first;
+              return null;
+            }
+          }
+          const lead = leadInRef.current;
+          if (lead) {
+            const next = lead.rest.shift();
+            if (next !== undefined) {
+              lead.expected = next;
+              video.currentTime = next;
+              return null;
+            }
+            leadInRef.current = null;
+            setVideoTime(at);
+          }
+          if (!hasPast && !video.paused && unlitRefreshesRef.current < MAX_UNLIT_REFRESHES) {
+            unlitRefreshesRef.current++;
+            return null;
+          }
+          unlitRefreshesRef.current = 0;
+          scene = light.draw(motionLight);
+        } else {
+          light.reset();
+        }
+        const prep = preprocessBuffer(scene, { ...preprocess, pixelScale: 1 });
         const enhanced =
           sharpenAmount === 0 && sCurve === 0
             ? prep
@@ -854,6 +918,7 @@ export function App() {
       halftoneShape,
       mixInks,
       mode,
+      motionLight,
       paletteRgb,
       paperFor,
       pattern,
@@ -1952,6 +2017,47 @@ export function App() {
             </>
           )}
         </section>
+
+        {videoSource ? (
+          <section className="section">
+            <div className="section-header">
+              <span>Motion Light</span>
+              <span>{motionLight.amount > 0 ? 'On' : 'Off'}</span>
+            </div>
+            <SliderRow
+              label="Light from Movement"
+              display={motionLight.amount > 0 ? `${motionLight.amount}×` : 'Off'}
+              value={motionLight.amount}
+              min={0}
+              max={20}
+              step={1}
+              onChange={(amount) => setMotionLight((m) => ({ ...m, amount }))}
+            />
+            {motionLight.amount > 0 ? (
+              <>
+                <SliderRow
+                  label="Trail"
+                  display={`${motionLight.trail.toFixed(2)}s`}
+                  value={motionLight.trail}
+                  min={0.05}
+                  max={1.5}
+                  step={0.05}
+                  onChange={(trail) => setMotionLight((m) => ({ ...m, trail }))}
+                />
+                <SliderRow
+                  label="Still Scene"
+                  display={`${Math.round(motionLight.background * 100)}%`}
+                  value={motionLight.background}
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  onChange={(background) => setMotionLight((m) => ({ ...m, background }))}
+                />
+              </>
+            ) : null}
+            <p className="hint">Lights up whatever just got brighter. Needs a steady camera.</p>
+          </section>
+        ) : null}
 
         {mode === 'single' && isStill ? (
           <section className="section">
