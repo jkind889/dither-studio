@@ -310,7 +310,12 @@ export function App() {
    * A paused video that jumped is being stepped up to its new position, to see what moves there.
    * `expected` is where it was last sent, `rest` where it goes next.
    */
-  const leadInRef = useRef<{ expected: number; rest: number[] } | null>(null);
+  const leadInRef = useRef<{
+    target: number;
+    expected: number;
+    rest: number[];
+    hasBegun: boolean;
+  } | null>(null);
 
   const webcamAvailable = useMemo(() => isWebcamSupported(), []);
   const webmAvailable = useMemo(() => isWebMRecordingSupported(), []);
@@ -756,17 +761,20 @@ export function App() {
             leadInRef.current = null;
           }
           const hasPast = light.see(sampled, at, motionLight.trail);
-          if (!hasPast && !leadInRef.current && video.paused) {
-            const [first, ...rest] = leadIn(at, video.duration);
+          const lead = leadInRef.current;
+          // A new pixel scale on the way there loses the past, so the approach starts over.
+          if (!hasPast && video.paused && (!lead || lead.hasBegun)) {
+            const target = lead?.target ?? at;
+            const [first, ...rest] = leadIn(target, video.duration);
             if (first !== undefined) {
               light.reset();
-              leadInRef.current = { expected: first, rest };
+              leadInRef.current = { target, expected: first, rest, hasBegun: false };
               video.currentTime = first;
               return null;
             }
           }
-          const lead = leadInRef.current;
           if (lead) {
+            lead.hasBegun = true;
             const next = lead.rest.shift();
             if (next !== undefined) {
               lead.expected = next;
