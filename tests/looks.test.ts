@@ -27,6 +27,12 @@ describe('looks', () => {
     expect(new Set(BUILTIN_LOOKS.map((l) => l.id)).size).toBe(BUILTIN_LOOKS.length);
   });
 
+  it('has a preset that keeps the colors of the picture', () => {
+    const { settings } = BUILTIN_LOOKS.find((l) => l.id === 'rain')!;
+    expect(settings.gradient).toBeNull();
+    expect(settings.inks).toHaveLength(5);
+  });
+
   it('tells apart every setting', () => {
     const changes: Partial<LookSettings>[] = [
       { algorithm: 'atkinson' },

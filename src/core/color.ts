@@ -211,4 +211,10 @@ export const BUILTIN_PALETTES: Palette[] = [
     colors: ['#0a0509', '#6b1236', '#f2592a', '#ffd890'],
     description: 'Wine and orange rising to warm cream, made to glow',
   },
+  {
+    id: 'rain',
+    name: 'Rain',
+    colors: ['#07041a', '#4a2fd0', '#d4237f', '#ff3b1c', '#ffc93a'],
+    description: 'Neon signs on wet asphalt, for pictures that keep their own colors',
+  },
 ];

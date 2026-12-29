@@ -73,10 +73,17 @@ function glowingLook(paletteId: string, strength: number, glow: number): Look {
   };
 }
 
+/** Each ink takes the nearest of the picture's own colors, on finer pixels for busy scenes */
+function realColorLook(paletteId: string, strength: number, glow: number): Look {
+  const look = glowingLook(paletteId, strength, glow);
+  return { ...look, settings: { ...look.settings, gradient: null, pixelScale: 2 } };
+}
+
 export const BUILTIN_LOOKS: Look[] = [
   glowingLook('neon-bloom', 0.95, 1),
   glowingLook('dusk', 0.7, 0.6),
   glowingLook('ember', 0.55, 0.6),
+  realColorLook('rain', 0.45, 0.6),
 ];
 
 export const DEFAULT_LOOK_BOOK: LookBook = { current: BUILTIN_LOOKS[0]!, custom: [] };
