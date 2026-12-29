@@ -3,6 +3,7 @@ import {
   applyEnhancements,
   applyUnsharpMask,
   buildSCurveLut,
+  MAX_RADIUS,
 } from '../src/core/enhance';
 import type { PixelBuffer } from '../src/core/types';
 
@@ -31,7 +32,7 @@ const textured = (width: number, height: number) =>
   ]);
 const alphas = (b: PixelBuffer) => Array.from(b.data).filter((_, i) => i % 4 === 3);
 
-const RADII = [1, 2, 3, 4];
+const RADII = [1, 2, 4, 9];
 const STRENGTHS = [-1, -0.75, -0.5, -0.1, 0, 0.1, 0.5, 0.75, 1];
 
 describe('neutral options', () => {
@@ -135,12 +136,20 @@ describe('applyUnsharpMask', () => {
     expect(applyUnsharpMask(source, 2, 2)).toEqual(source);
   });
 
-  it('defaults to radius 1 and clamps the radius to 1..4', () => {
+  it('defaults to radius 1 and clamps the radius to its limits', () => {
     const source = textured(17, 9);
     const at = (radius?: number) => applyUnsharpMask(source, 1, radius);
     expect(at()).toEqual(at(1));
     expect(at(0)).toEqual(at(1));
-    expect(at(50)).toEqual(at(4));
+    expect(at(50)).toEqual(at(MAX_RADIUS));
+  });
+
+  it('reaches into wide shapes only at large sizes', () => {
+    // A fold 12 pixels wide, slightly paler than the body around it
+    const source = make(80, 3, (x) => gray(x >= 34 && x < 46 ? 190 : 170));
+    const lift = (radius: number) => red(applyUnsharpMask(source, 1.5, radius), 40, 1) - 190;
+    expect(lift(1)).toBe(0);
+    expect(lift(8)).toBeGreaterThan(8);
   });
 });
 

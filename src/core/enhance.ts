@@ -7,15 +7,18 @@ import type { PixelBuffer } from './types';
 export interface EnhanceOptions {
   /** Unsharp mask strength (0..2, 0 = off) */
   sharpenAmount: number;
-  /** Gaussian sigma of the unsharp mask in pixels (1..4, default 1) */
+  /**
+   * Gaussian sigma of the unsharp mask in pixels (1..12, default 1). Small sizes bring out texture,
+   * large ones folds and shapes.
+   */
   sharpenRadius?: number;
   /** Midtone contrast (-1..1, default 0; positive steepens, negative flattens) */
   sCurve?: number;
 }
 
 const MAX_AMOUNT = 2;
-const MIN_RADIUS = 1;
-const MAX_RADIUS = 4;
+export const MIN_RADIUS = 1;
+export const MAX_RADIUS = 12;
 
 function clampRange(v: number, min: number, max: number, fallback: number): number {
   return Number.isNaN(v) ? fallback : Math.min(max, Math.max(min, v));

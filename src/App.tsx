@@ -20,7 +20,7 @@ import {
   relativeLuminance,
   rgbToHex,
 } from './core/color';
-import { applyEnhancements } from './core/enhance';
+import { applyEnhancements, MAX_RADIUS, MIN_RADIUS } from './core/enhance';
 import {
   exportBufferToPng,
   exportDitherToSvg,
@@ -234,6 +234,7 @@ export function App() {
     grayscale: false,
   });
   const [sharpenAmount, setSharpenAmount] = useState(0);
+  const [sharpenRadius, setSharpenRadius] = useState(MIN_RADIUS);
   const [sCurve, setSCurve] = useState(0);
   const [blocksEnabled, setBlocksEnabled] = useState(false);
   const [blocks, setBlocks] = useState<BlockSettings>(DEFAULT_BLOCKS);
@@ -360,8 +361,8 @@ export function App() {
   const enhanced = useMemo(() => {
     const base = preprocessBuffer(sourceBuffer, preprocess);
     if (sharpenAmount === 0 && sCurve === 0) return base;
-    return applyEnhancements(base, { sharpenAmount, sCurve });
-  }, [sourceBuffer, preprocess, sharpenAmount, sCurve]);
+    return applyEnhancements(base, { sharpenAmount, sharpenRadius, sCurve });
+  }, [sourceBuffer, preprocess, sharpenAmount, sharpenRadius, sCurve]);
 
   /** The adjusted picture before any gradient map: the wipe's "before" side */
   const toned = useMemo(
@@ -724,7 +725,7 @@ export function App() {
         const enhanced =
           sharpenAmount === 0 && sCurve === 0
             ? prep
-            : applyEnhancements(prep, { sharpenAmount, sCurve });
+            : applyEnhancements(prep, { sharpenAmount, sharpenRadius, sCurve });
         const blocky = blocksEnabled ? applyColorBlocks(enhanced, blocks) : enhanced;
         const mapped = gradientEnabled ? applyGradientMap(blocky, gradientStops) : blocky;
         const outBuf =
@@ -862,6 +863,7 @@ export function App() {
       saveGif,
       serpentine,
       sharpenAmount,
+      sharpenRadius,
       stencil,
       strength,
       useOklab,
@@ -2073,6 +2075,18 @@ export function App() {
               onChange={(e) => setSharpenAmount(Number(e.target.value))}
             />
           </div>
+
+          {sharpenAmount > 0 ? (
+            <SliderRow
+              label="Sharpen Size"
+              display={`${sharpenRadius}px`}
+              value={sharpenRadius}
+              min={MIN_RADIUS}
+              max={MAX_RADIUS}
+              step={1}
+              onChange={setSharpenRadius}
+            />
+          ) : null}
 
           <div className="control-row">
             <div className="control-label">
