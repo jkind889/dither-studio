@@ -1,6 +1,7 @@
 import { generateBayerMatrix } from './algorithms/bayer';
 import { diagonalGrid, gridFromKeys, MAX_TONE } from './algorithms/pattern';
 import {
+  appendItem,
   editItem,
   isCustomId,
   parseItems,
@@ -92,6 +93,16 @@ export function selectPattern(book: PatternBook, id: string): PatternBook {
   return selectItem(book, BUILTIN_PATTERNS, id);
 }
 
+/** Switches to this grid, kept as a new painted pattern unless one already looks the same. */
+export function addPattern(book: PatternBook, name: string, grid: PatternGrid): PatternBook {
+  const same = [...BUILTIN_PATTERNS, ...book.custom].find(
+    (p) => p.size === grid.size && p.cells.every((tone, i) => tone === grid.cells[i]),
+  );
+  return same
+    ? { ...book, current: same }
+    : appendItem(book, { id: '', name, size: grid.size, cells: grid.cells });
+}
+
 /** Gives one square a new tone. The same book comes back if it already had it. */
 export function paintCell(book: PatternBook, index: number, tone: number): PatternBook {
   if (book.current.cells[index] === tone) return book;
@@ -131,16 +142,23 @@ function isTone(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= MAX_TONE;
 }
 
-/** Reads patterns saved with JSON.stringify, leaving out any that are damaged. */
-export function parseCustomPatterns(text: string | null): Pattern[] {
-  return parseItems(text, ({ id, name, size, cells }) =>
-    isCustomId(id) &&
-    typeof name === 'string' &&
+export function isPatternGrid(value: unknown): value is PatternGrid {
+  if (typeof value !== 'object' || value === null) return false;
+  const { size, cells } = value as Partial<Record<keyof PatternGrid, unknown>>;
+  return (
     (size === 4 || size === 8) &&
     Array.isArray(cells) &&
     cells.length === size * size &&
     cells.every(isTone)
-      ? { id, name, size, cells }
-      : null,
   );
+}
+
+/** Reads patterns saved with JSON.stringify, leaving out any that are damaged. */
+export function parseCustomPatterns(text: string | null): Pattern[] {
+  return parseItems(text, (value) => {
+    const { id, name } = value;
+    return isCustomId(id) && typeof name === 'string' && isPatternGrid(value)
+      ? { id, name, size: value.size, cells: value.cells }
+      : null;
+  });
 }

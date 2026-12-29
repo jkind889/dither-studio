@@ -55,6 +55,7 @@ import {
   exportRisographToPsd,
   parseAcoPalette,
 } from './core/photoshop';
+import type { LookSettings } from './core/looks';
 import {
   addPalette,
   editPalette,
@@ -66,6 +67,7 @@ import {
   uniqueColors,
   type PaletteBook,
 } from './core/palettes';
+import { addPattern } from './core/patterns';
 import { preprocessBuffer } from './core/preprocess';
 import { extractOklabPalette } from './core/quantize';
 import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
@@ -93,6 +95,7 @@ import { BlocksPanel } from './ui/BlocksPanel';
 import { ColorField } from './ui/ColorField';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
+import { LooksPanel } from './ui/LooksPanel';
 import { MotionPanel } from './ui/MotionPanel';
 import { PatternEditor } from './ui/PatternEditor';
 import { RenameField } from './ui/RenameField';
@@ -470,6 +473,49 @@ export function App() {
     setTransparentInk(null);
     setStencil((s) => (s.paper === null ? s : { ...s, paper: null }));
   }, [setPaletteBook]);
+
+  const lookSettings: LookSettings = {
+    algorithm: algorithmA,
+    strength,
+    serpentine,
+    useOklab,
+    mixInks,
+    pixelScale: preprocess.pixelScale,
+    glow,
+    inks: paletteHexes,
+    gradient: gradientEnabled
+      ? gradientStops.map(({ position, hex }) => ({ position, hex }))
+      : null,
+    pattern: algorithmA === 'pattern' ? pattern : null,
+    halftone:
+      algorithmA === 'halftone'
+        ? { cellSize: halftoneCellSize, angle: halftoneAngle, shape: halftoneShape }
+        : null,
+  };
+
+  const applyLook = (look: LookSettings, name: string) => {
+    setAlgorithmA(look.algorithm);
+    setStrength(look.strength);
+    setSerpentine(look.serpentine);
+    setUseOklab(look.useOklab);
+    setMixInks(look.mixInks);
+    setPreprocess((p) => ({ ...p, pixelScale: look.pixelScale }));
+    setGlow(look.glow);
+    switchPalette((book) => addPalette(book, name, look.inks));
+    setGradientEnabled(look.gradient !== null);
+    if (look.gradient) {
+      setGradientStops(look.gradient.map((s, i) => ({ ...s, id: `look-${i + 1}` })));
+    } else if (motion === 'gradient') {
+      setMotion(null);
+    }
+    const { pattern: grid, halftone } = look;
+    if (grid) patterns.change((book) => addPattern(book, name, grid));
+    if (halftone) {
+      setHalftoneCellSize(halftone.cellSize);
+      setHalftoneAngle(halftone.angle);
+      setHalftoneShape(halftone.shape);
+    }
+  };
 
   const editInks = (edit: (colors: string[]) => string[]) => {
     setPaletteBook((book) => editPalette(book, edit));
@@ -1291,6 +1337,8 @@ export function App() {
 
         {mode !== 'risograph' ? (
           <>
+            <LooksPanel settings={lookSettings} onApply={applyLook} isStill={isStill} />
+
             <section className="section">
               <div className="section-header">
                 <span>Algorithm</span>

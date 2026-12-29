@@ -60,7 +60,7 @@ export function serializeCustomPalettes(custom: Palette[]): string {
   return JSON.stringify(custom.map(({ id, name, colors }) => ({ id, name, colors })));
 }
 
-function isInkList(value: unknown): value is string[] {
+export function isInkList(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length >= MIN_INKS &&
