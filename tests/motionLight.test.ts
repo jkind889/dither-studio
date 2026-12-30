@@ -52,6 +52,18 @@ describe('MotionLight', () => {
     expect(settle(0.05)).toBeLessThan(settle(0.5));
   });
 
+  it('leaves light along the way of a moving spot, fading with the trail', () => {
+    const path = (trail: number) => {
+      const light = new MotionLight();
+      for (let x = 1; x <= 6; x++) light.see(scene(x), x * 0.04, trail);
+      return reds(light.draw(SETTINGS)).slice(2, 7);
+    };
+    const long = path(0.5);
+    for (let i = 1; i < long.length; i++) expect(long[i]!).toBeGreaterThan(long[i - 1]!);
+    expect(long[0]!).toBeGreaterThan(100);
+    expect(path(0.02)[0]!).toBeLessThan(40);
+  });
+
   it('does not fade when the screen draws the same frame twice', () => {
     const light = new MotionLight();
     light.see(scene(2), 0, 0.2);
