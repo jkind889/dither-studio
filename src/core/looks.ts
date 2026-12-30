@@ -85,6 +85,9 @@ export const BUILTIN_LOOKS: Look[] = [
   glowingLook('ember', 0.55, 0.6),
   glowingLook('hearth', 0.5, 0.6),
   glowingLook('ice', 0.5, 0.6),
+  glowingLook('aurora', 0.45, 0.6),
+  glowingLook('lamplight', 0.4, 0.6),
+  glowingLook('moonstone', 0.45, 0.6),
   realColorLook('rain', 0.45, 0.6),
 ];
 

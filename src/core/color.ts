@@ -224,6 +224,24 @@ export const BUILTIN_PALETTES: Palette[] = [
     description: 'Deep blue rising to frost white, made to glow',
   },
   {
+    id: 'aurora',
+    name: 'Aurora',
+    colors: ['#04100f', '#0d4a4a', '#2fc48d', '#e8ffb0'],
+    description: 'Deep teal rising to pale green light, made to glow',
+  },
+  {
+    id: 'lamplight',
+    name: 'Lamplight',
+    colors: ['#0a0806', '#4a2c12', '#d98324', '#ffe9a8'],
+    description: 'Brown and amber under a street lamp, made to glow',
+  },
+  {
+    id: 'moonstone',
+    name: 'Moonstone',
+    colors: ['#08080f', '#3b3560', '#9a8fc9', '#fff3e0'],
+    description: 'Muted violet with a warm white light, made to glow',
+  },
+  {
     id: 'rain',
     name: 'Rain',
     colors: ['#07041a', '#4a2fd0', '#d4237f', '#ff3b1c', '#ffc93a'],
