@@ -418,6 +418,68 @@ input[type='checkbox']:checked {
   min-width: 0;
 }
 
+.look-tiles {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  /* Two rows, and the top of a third to show that the list goes on */
+  max-height: 134px;
+  /* The padding gives the glow at the edges somewhere to go. */
+  margin: -8px;
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.look-tile {
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--muted);
+  font: 10px / 1 var(--mono);
+  text-align: left;
+  cursor: pointer;
+}
+
+.look-tile:hover,
+.look-tile.active {
+  color: var(--text);
+}
+
+.look-tile.active {
+  border-color: var(--text);
+}
+
+.look-inks {
+  display: flex;
+  height: 26px;
+}
+
+.look-inks > span {
+  flex: 1;
+}
+
+.look-name {
+  display: block;
+  padding: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.look-own > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .extract-count {
   flex: none;
   width: 58px;

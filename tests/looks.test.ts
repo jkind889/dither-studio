@@ -3,6 +3,7 @@ import {
   addLook,
   BUILTIN_LOOKS,
   DEFAULT_LOOK_BOOK,
+  inksByLightness,
   isSameLook,
   parseCustomLooks,
   removeCurrentLook,
@@ -31,6 +32,12 @@ describe('looks', () => {
     const { settings } = BUILTIN_LOOKS.find((l) => l.id === 'rain')!;
     expect(settings.gradient).toBeNull();
     expect(settings.inks).toHaveLength(5);
+  });
+
+  it('lists inks from darkest to lightest without reordering the look', () => {
+    const settings = { inks: ['#ffffff', '#101010', '#e0703a'] };
+    expect(inksByLightness(settings)).toEqual(['#101010', '#e0703a', '#ffffff']);
+    expect(settings.inks[0]).toBe('#ffffff');
   });
 
   it('tells apart every setting', () => {

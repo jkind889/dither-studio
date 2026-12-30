@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { renameCurrentItem } from '../core/book';
 import {
   addLook,
   BUILTIN_LOOKS,
   DEFAULT_LOOK_BOOK,
+  inksByLightness,
   isSameLook,
   parseCustomLooks,
   removeCurrentLook,
@@ -29,16 +30,75 @@ interface LooksPanelProps {
   onApply: (settings: LookSettings, name: string) => void;
 }
 
+/** Space left around a tile that was scrolled to. Keep in step with the `.look-tiles` padding. */
+const TILE_MARGIN = 8;
+
+interface LookTileProps {
+  look: Look;
+  isInUse: boolean;
+  onPick: () => void;
+}
+
+function LookTile({ look, isInUse, onPick }: LookTileProps) {
+  const inks = inksByLightness(look.settings);
+  return (
+    <button
+      type="button"
+      className={`look-tile ${isInUse ? 'active' : ''}`}
+      aria-pressed={isInUse}
+      title={look.name}
+      onClick={onPick}
+    >
+      <span className="look-inks" aria-hidden="true">
+        {inks.map((hex, i) => (
+          <span
+            key={`${hex}-${i}`}
+            style={{
+              background: hex,
+              boxShadow:
+                i === inks.length - 1 && look.settings.glow > 0 ? `0 0 8px ${hex}` : undefined,
+            }}
+          />
+        ))}
+      </span>
+      <span className="look-name">{look.name}</span>
+    </button>
+  );
+}
+
 export function LooksPanel({ settings, onApply }: LooksPanelProps) {
   const { book, setBook, isSaved } = useSavedBook(CONFIG);
   const [isRenaming, setIsRenaming] = useState(false);
   /** The studio as it was before a look replaced it */
   const [before, setBefore] = useState<LookSettings | null>(null);
   const { current, custom } = book;
-  const looks = [...BUILTIN_LOOKS, ...custom];
+  const looks = [...custom, ...BUILTIN_LOOKS];
   // A look is only in use for as long as nothing it set has been changed.
   const isInUse = isSameLook(current.settings, settings);
   const isOwn = isInUse && custom.includes(current);
+  const shownId = isInUse ? current.id : null;
+
+  // Brings the look in use into the part of the list that shows, without moving the sidebar.
+  const tilesRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const list = tilesRef.current;
+    const tile = list?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!list || !tile) return;
+    const top = tile.offsetTop;
+    const bottom = top + tile.offsetHeight;
+    if (top < list.scrollTop) list.scrollTop = top - TILE_MARGIN;
+    else if (bottom > list.scrollTop + list.clientHeight) {
+      list.scrollTop = bottom - list.clientHeight + TILE_MARGIN;
+    }
+  }, [shownId]);
+
+  const pick = (look: Look) => {
+    if (look.id === shownId) return;
+    setBefore(settings);
+    setIsRenaming(false);
+    setBook((b) => selectLook(b, look.id));
+    onApply(look.settings, look.name);
+  };
 
   return (
     <section className="section">
@@ -46,71 +106,52 @@ export function LooksPanel({ settings, onApply }: LooksPanelProps) {
         <span>Look</span>
         <span>{isInUse ? 'In use' : 'Custom'}</span>
       </div>
-      <div className="palette-row">
-        {isRenaming && isOwn ? (
-          <RenameField
-            name={current.name}
-            label="Look name"
-            onDone={(name) => {
-              setIsRenaming(false);
-              if (name !== null) setBook((b) => renameCurrentItem(b, name));
-            }}
+      <div className="look-tiles" role="group" aria-label="Looks" ref={tilesRef}>
+        {looks.map((look) => (
+          <LookTile
+            key={look.id}
+            look={look}
+            isInUse={isInUse && look.id === current.id}
+            onPick={() => pick(look)}
           />
-        ) : (
-          <select
-            value={isInUse ? current.id : ''}
-            aria-label="Look"
-            onChange={(e) => {
-              const look = looks.find((l) => l.id === e.target.value);
-              if (!look) return;
-              setBefore(settings);
-              setIsRenaming(false);
-              setBook((b) => selectLook(b, look.id));
-              onApply(look.settings, look.name);
-            }}
-          >
-            {isInUse ? null : <option value="">Your settings</option>}
-            {custom.length > 0 ? (
-              <optgroup label="Yours">
-                {custom.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            <optgroup label="Presets">
-              {BUILTIN_LOOKS.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        )}
-        {isOwn && !isRenaming ? (
-          <>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={`Rename look ${current.name}`}
-              title="Rename this look"
-              onClick={() => setIsRenaming(true)}
-            >
-              ✎
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={`Delete look ${current.name}`}
-              title="Delete this look. Your settings stay as they are."
-              onClick={() => setBook(removeCurrentLook)}
-            >
-              ×
-            </button>
-          </>
-        ) : null}
+        ))}
       </div>
+      {isOwn ? (
+        <div className="palette-row look-own">
+          {isRenaming ? (
+            <RenameField
+              name={current.name}
+              label="Look name"
+              onDone={(name) => {
+                setIsRenaming(false);
+                if (name !== null) setBook((b) => renameCurrentItem(b, name));
+              }}
+            />
+          ) : (
+            <>
+              <span>{current.name}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Rename look ${current.name}`}
+                title="Rename this look"
+                onClick={() => setIsRenaming(true)}
+              >
+                ✎
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Delete look ${current.name}`}
+                title="Delete this look. Your settings stay as they are."
+                onClick={() => setBook(removeCurrentLook)}
+              >
+                ×
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
       <div className="btn-row">
         <button
           type="button"

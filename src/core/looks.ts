@@ -8,7 +8,7 @@ import {
   selectItem,
   type Book,
 } from './book';
-import { BUILTIN_PALETTES } from './color';
+import { BUILTIN_PALETTES, hexToRgb, relativeLuminance } from './color';
 import {
   MAX_GRADIENT_STOPS,
   MIN_GRADIENT_STOPS,
@@ -83,10 +83,18 @@ export const BUILTIN_LOOKS: Look[] = [
   glowingLook('neon-bloom', 0.95, 1),
   glowingLook('dusk', 0.7, 0.6),
   glowingLook('ember', 0.55, 0.6),
+  glowingLook('hearth', 0.5, 0.6),
+  glowingLook('ice', 0.5, 0.6),
   realColorLook('rain', 0.45, 0.6),
 ];
 
 export const DEFAULT_LOOK_BOOK: LookBook = { current: BUILTIN_LOOKS[0]!, custom: [] };
+
+/** A look's inks from darkest to lightest. The last one is the one that glows. */
+export function inksByLightness({ inks }: Pick<LookSettings, 'inks'>): string[] {
+  const lightness = (hex: string) => relativeLuminance(hexToRgb(hex));
+  return [...inks].sort((a, b) => lightness(a) - lightness(b));
+}
 
 export function selectLook(book: LookBook, id: string): LookBook {
   return selectItem(book, BUILTIN_LOOKS, id);

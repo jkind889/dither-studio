@@ -212,6 +212,18 @@ export const BUILTIN_PALETTES: Palette[] = [
     description: 'Wine and orange rising to warm cream, made to glow',
   },
   {
+    id: 'hearth',
+    name: 'Hearth',
+    colors: ['#060a18', '#1d3a6e', '#e0703a', '#ffe7b0'],
+    description: 'Cold blue air that turns warm where the light is, made to glow',
+  },
+  {
+    id: 'ice',
+    name: 'Ice',
+    colors: ['#050b18', '#17406f', '#5fa8d8', '#f2fbff'],
+    description: 'Deep blue rising to frost white, made to glow',
+  },
+  {
     id: 'rain',
     name: 'Rain',
     colors: ['#07041a', '#4a2fd0', '#d4237f', '#ff3b1c', '#ffc93a'],
