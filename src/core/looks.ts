@@ -51,9 +51,14 @@ export interface Look {
 export type LookBook = Book<Look>;
 
 /** Near-black rising to one glowing ink, with the pattern faint enough to leave dots in the dark */
-function glowingLook(paletteId: string, strength: number, glow: number): Look {
+function glowingLook(
+  paletteId: string,
+  strength: number,
+  glow: number,
+  patternId = 'diamond-8',
+): Look {
   const { name, colors } = BUILTIN_PALETTES.find((p) => p.id === paletteId)!;
-  const { size, cells } = BUILTIN_PATTERNS.find((p) => p.id === 'diamond-8')!;
+  const { size, cells } = BUILTIN_PATTERNS.find((p) => p.id === patternId)!;
   return {
     id: paletteId,
     name,
@@ -88,6 +93,8 @@ export const BUILTIN_LOOKS: Look[] = [
   glowingLook('aurora', 0.45, 0.6),
   glowingLook('lamplight', 0.4, 0.6),
   glowingLook('moonstone', 0.45, 0.6),
+  glowingLook('cornflower', 0.5, 0.6, 'diamond-4'),
+  glowingLook('orchid', 0.5, 0.6),
   realColorLook('rain', 0.45, 0.6),
 ];
 

@@ -242,6 +242,18 @@ export const BUILTIN_PALETTES: Palette[] = [
     description: 'Muted violet with a warm white light, made to glow',
   },
   {
+    id: 'cornflower',
+    name: 'Cornflower',
+    colors: ['#050b18', '#012146', '#0e60ff', '#ffffff'],
+    description: 'One electric blue on deep navy with a pure white light, made to glow',
+  },
+  {
+    id: 'orchid',
+    name: 'Orchid',
+    colors: ['#0a0618', '#3a1f7a', '#e45fa8', '#ffe3d0'],
+    description: 'Hot pink on deep violet with a blush light, made to glow',
+  },
+  {
     id: 'rain',
     name: 'Rain',
     colors: ['#07041a', '#4a2fd0', '#d4237f', '#ff3b1c', '#ffc93a'],
