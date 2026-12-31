@@ -5,7 +5,7 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
 ## Two apps, one core
 
 - **Dither Studio** (`/`, `src/App.tsx`): pictures and words for posters and print, including text in motion.
-- **Things That Glow** (`/glow/`, `src/glow/`): video and webcam made of light, saved as GIF or WebM.
+- **Things That Glow** (`/glow/`, `src/glow/`): video and webcam made of light, saved as MP4, GIF or WebM.
 
 Both use the engines in `src/core/` and the panels in `src/ui/`. They share your saved palettes, patterns and looks, but each remembers its own selection.
 
@@ -30,6 +30,7 @@ Both use the engines in `src/core/` and the panels in `src/ui/`. They share your
 - **Sharpen size** (`src/core/enhance.ts`): edge sharpening that reaches 1–12 pixels, from texture to folds and shapes
 - **Motion light** (Things That Glow, `src/core/media/motionLight.ts`): lights up what moves in a video over a dimmed scene, for rain, sparks or people
 - **Glow** (`src/core/glow.ts`): light spilling from the lightest ink, included in PNG, GIF and WebM exports
+- **Reels** (Things That Glow, `src/core/media/videoShape.ts`, `mp4.ts`): crop a video to 9:16 or 16:9 and save it all as a full HD MP4 without sound, stepped so no frame is dropped. Needs a browser with WebCodecs, such as Chrome
 - **Video GIFs** (Things That Glow, `src/core/media/gifCapture.ts`): one full loop of a video as a GIF, stepped frame by frame so none are dropped
 - **Transparent ink** (`src/core/transparency.ts`): drop one palette color from the preview and PNG exports
 - **Exports** (`src/core/exporters.ts`): pixel-exact PNG and run-length merged vector SVG

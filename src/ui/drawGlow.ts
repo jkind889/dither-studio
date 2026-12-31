@@ -42,12 +42,13 @@ export function drawGlow(
   scratch: HTMLCanvasElement,
   ink: RGB,
   amount: number,
+  scale = GLOW_SCALE,
 ): void {
   const { width, height } = picture;
   const pixels = picture.getContext('2d')?.getImageData(0, 0, width, height);
   if (!pixels) return;
   putBuffer(scratch, glowLayer(pixels, ink));
-  compose(target, picture, scratch, GLOW_SCALE, amount);
+  compose(target, picture, scratch, scale, amount);
 }
 
 /**

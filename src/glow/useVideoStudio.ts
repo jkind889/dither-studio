@@ -15,6 +15,7 @@ import {
 } from '../core/media/motionLight';
 import {
   computeVideoTargetDimensions,
+  hasKnownDuration,
   isWebcamSupported,
   requestWebcamStream,
   sampleVideoFrameToBuffer,
@@ -23,11 +24,14 @@ import {
   type VideoFrameMetrics,
   type VideoFrameRenderer,
 } from '../core/media/videoController';
+import { movieCell, shapeVideo, type VideoShape } from '../core/media/videoShape';
 import { preprocessBuffer } from '../core/preprocess';
 import type { PixelBuffer } from '../core/types';
 import { CanvasVideoRecorder, isWebMRecordingSupported } from '../core/videoExport';
 import { encodeLoopGifAsync, type LoopGifRequest } from '../core/worker/loopGif';
 import { drawGlow } from '../ui/drawGlow';
+import { measureFrameRate } from './measureFrameRate';
+import { canEncodeMovies, MovieEncoder } from './movieEncoder';
 import type { DitherSettings } from '../ui/useDitherSettings';
 
 interface ActiveVideoSource {
@@ -47,6 +51,22 @@ interface GifCapture {
   lastCaptureMs: number;
   /** Steps through one full turn of a video. Null takes a burst from a live source instead. */
   loop: (GifLoopPlan & { resumeAt: number; wasPlaying: boolean }) | null;
+}
+
+/** Longest side, in pixels before scaling, that a video is dithered at */
+const MAX_VIDEO_SIDE = 720;
+
+/** One MP4 being made, frame by frame */
+interface MovieCapture {
+  times: number[];
+  fps: number;
+  done: number;
+  /** Made with the first frame, which tells the size */
+  encoder: MovieEncoder | null;
+  /** Whether a frame is on its way to the encoder */
+  isBusy: boolean;
+  resumeAt: number;
+  wasPlaying: boolean;
 }
 
 /** Screen refreshes to wait after a jump during playback, instead of flashing an unlit frame */
@@ -96,6 +116,10 @@ export function useVideoStudio({
   const [isRecordingWebM, setIsRecordingWebM] = useState(false);
   const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
   const [isSavingGif, setIsSavingGif] = useState(false);
+  const [movieProgress, setMovieProgress] = useState<{ done: number; total: number } | null>(null);
+  const [shape, setShape] = useState<VideoShape>('video');
+  /** Which part of the video stays when it is cropped, 0..1 */
+  const [cropPosition, setCropPosition] = useState(0.5);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -106,6 +130,9 @@ export function useVideoStudio({
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const webcamRequestIdRef = useRef(0);
   const gifCaptureRef = useRef<GifCapture | null>(null);
+  const movieCaptureRef = useRef<MovieCapture | null>(null);
+  const movieCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cropCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const gifCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const motionLightRef = useRef(new MotionLight());
   const unlitRefreshesRef = useRef(0);
@@ -131,6 +158,8 @@ export function useVideoStudio({
       gpuPipelineRef.current = null;
       recorderRef.current?.cancel();
       recorderRef.current = null;
+      movieCaptureRef.current?.encoder?.cancel();
+      movieCaptureRef.current = null;
     };
   }, []);
 
@@ -175,6 +204,9 @@ export function useVideoStudio({
       setIsRecordingWebM(false);
     }
     gifCaptureRef.current = null;
+    movieCaptureRef.current?.encoder?.cancel();
+    movieCaptureRef.current = null;
+    setMovieProgress(null);
     motionLightRef.current.reset();
     leadInRef.current = null;
     setGifProgress(null);
@@ -251,19 +283,62 @@ export function useVideoStudio({
     }
   }, [onNotice]);
 
+  const endMovie = useCallback((video: HTMLVideoElement, movie: MovieCapture) => {
+    if (movieCaptureRef.current === movie) movieCaptureRef.current = null;
+    movie.encoder?.cancel();
+    setMovieProgress(null);
+    video.currentTime = movie.resumeAt;
+    if (movie.wasPlaying) void video.play().catch(() => {});
+  }, []);
+
+  const addMovieFrame = useCallback(
+    async (video: HTMLVideoElement, movie: MovieCapture, canvas: HTMLCanvasElement) => {
+      const isLive = () => movieCaptureRef.current === movie;
+      movie.isBusy = true;
+      try {
+        // H.264 needs even sides. The odd last line is left out.
+        const width = canvas.width & ~1;
+        const height = canvas.height & ~1;
+        movie.encoder ??= new MovieEncoder(width, height, movie.fps);
+        await movie.encoder.add(canvas);
+        if (!isLive()) return;
+        movie.done++;
+        const next = movie.times[movie.done];
+        setMovieProgress({ done: movie.done, total: movie.times.length });
+        if (next !== undefined) {
+          video.currentTime = next;
+          return;
+        }
+        const blob = await movie.encoder.finish();
+        if (!isLive()) return;
+        triggerDownload(blob, `${fileName}.mp4`);
+        endMovie(video, movie);
+      } catch (err) {
+        if (!isLive()) return;
+        onNotice(err instanceof Error ? `MP4 export failed: ${err.message}` : 'MP4 export failed');
+        endMovie(video, movie);
+      } finally {
+        movie.isBusy = false;
+      }
+    },
+    [endMovie, fileName, onNotice],
+  );
+
   const renderFrame = useCallback<VideoFrameRenderer>(
     (video, shownCanvas) => {
       const isGlowing = glow > 0;
       const displayCanvas = isGlowing
         ? (unlitCanvasRef.current ??= document.createElement('canvas'))
         : shownCanvas;
-      const dims = computeVideoTargetDimensions(
-        video.videoWidth,
-        video.videoHeight,
-        720,
-        preprocess.pixelScale,
-      );
-      const { width, height } = dims;
+      const own = { width: video.videoWidth, height: video.videoHeight };
+      const shaped =
+        shape === 'video'
+          ? null
+          : shapeVideo(own, shape, cropPosition, preprocess.pixelScale, MAX_VIDEO_SIDE);
+      const crop = shaped?.crop ?? null;
+      const { width, height } =
+        shaped ??
+        computeVideoTargetDimensions(own.width, own.height, MAX_VIDEO_SIDE, preprocess.pixelScale);
       if (displayCanvas.width !== width) displayCanvas.width = width;
       if (displayCanvas.height !== height) displayCanvas.height = height;
       const ctx = displayCanvas.getContext('2d', { willReadFrequently: true });
@@ -291,8 +366,28 @@ export function useVideoStudio({
             gpuPipelineRef.current = new WebGLDitherPipeline(offscreen);
           }
           const gpu = gpuPipelineRef.current;
+          let picture: HTMLVideoElement | HTMLCanvasElement = video;
+          if (crop) {
+            const canvas = (cropCanvasRef.current ??= document.createElement('canvas'));
+            canvas.width = Math.round(crop.width);
+            canvas.height = Math.round(crop.height);
+            canvas
+              .getContext('2d')
+              ?.drawImage(
+                video,
+                crop.x,
+                crop.y,
+                crop.width,
+                crop.height,
+                0,
+                0,
+                canvas.width,
+                canvas.height,
+              );
+            picture = canvas;
+          }
           const ok = gpu.renderDither(
-            video,
+            picture,
             width,
             height,
             { ...options, algorithm },
@@ -318,7 +413,7 @@ export function useVideoStudio({
       if (backend === 'cpu') {
         const scratch = scratchCanvasRef.current ?? document.createElement('canvas');
         scratchCanvasRef.current = scratch;
-        const sampled = sampleVideoFrameToBuffer(video, scratch, width, height);
+        const sampled = sampleVideoFrameToBuffer(video, scratch, width, height, crop);
         if (!sampled) return null;
         let scene = sampled;
         const light = motionLightRef.current;
@@ -450,12 +545,39 @@ export function useVideoStudio({
         }
       }
 
+      const movie = movieCaptureRef.current;
+      const movieTime = movie?.times[movie.done];
+      if (movie && movieTime !== undefined && !movie.isBusy && !video.seeking) {
+        if (video.paused && Math.abs(video.currentTime - movieTime) < 0.25 / movie.fps) {
+          const cell = movieCell(width, height);
+          const canvas = (movieCanvasRef.current ??= document.createElement('canvas'));
+          if (isGlowing) {
+            const scratch = (scratchCanvasRef.current ??= document.createElement('canvas'));
+            drawGlow(displayCanvas, canvas, scratch, lightestInk(options.palette), glow, cell);
+          } else {
+            canvas.width = width * cell;
+            canvas.height = height * cell;
+            const movieCtx = canvas.getContext('2d', { willReadFrequently: true });
+            if (!movieCtx) return null;
+            movieCtx.imageSmoothingEnabled = false;
+            movieCtx.drawImage(displayCanvas, 0, 0, canvas.width, canvas.height);
+          }
+          void addMovieFrame(video, movie, canvas);
+        } else {
+          // Playing or scrubbing meanwhile is undone.
+          video.pause();
+          video.currentTime = movieTime;
+        }
+      }
+
       return { backend, width, height };
     },
     [
+      addMovieFrame,
       algorithm,
       blocks,
       blocksEnabled,
+      cropPosition,
       fileName,
       glow,
       gradientEnabled,
@@ -467,6 +589,7 @@ export function useVideoStudio({
       sCurve,
       saveGif,
       sharpenAmount,
+      shape,
       sharpenRadius,
       source?.kind,
       webglAvailable,
@@ -530,6 +653,39 @@ export function useVideoStudio({
     }
   };
 
+  /** Saves the whole video as an MP4, or stops one that is being saved */
+  const captureMovie = async () => {
+    if (!source) return;
+    const video = source.element;
+    const running = movieCaptureRef.current;
+    if (running) {
+      endMovie(video, running);
+      return;
+    }
+    onNotice(null);
+    const movie: MovieCapture = {
+      times: [],
+      fps: 30,
+      done: 0,
+      encoder: null,
+      isBusy: false,
+      resumeAt: video.currentTime,
+      wasPlaying: !video.paused,
+    };
+    movieCaptureRef.current = movie;
+    setMovieProgress({ done: 0, total: 0 });
+    const fps = await measureFrameRate(video);
+    if (movieCaptureRef.current !== movie) return;
+    video.pause();
+    const count = Math.max(1, Math.round(video.duration * fps));
+    movie.fps = fps;
+    movie.times = Array.from({ length: count }, (_, i) =>
+      Math.min((i + 0.5) / fps, video.duration - 0.001),
+    );
+    setMovieProgress({ done: 0, total: count });
+    video.currentTime = movie.times[0]!;
+  };
+
   /** Saves the frame on screen as a PNG */
   const exportFrame = () => {
     const canvas = canvasRef.current;
@@ -585,6 +741,13 @@ export function useVideoStudio({
     isRecordingWebM,
     webmAvailable,
     exportFrame,
+    captureMovie,
+    movieProgress,
+    movieAvailable: canEncodeMovies() && hasKnownDuration(duration),
+    shape,
+    setShape,
+    cropPosition,
+    setCropPosition,
   };
 }
 

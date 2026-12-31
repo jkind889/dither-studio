@@ -1,4 +1,5 @@
 import { MAX_BORDER, PAGES, type PageId } from '../core/page';
+import { CropSlider } from './CropSlider';
 import { Section } from './Section';
 import { SliderRow } from './SliderRow';
 import { BORDER_COLORS, type BorderColor, type PageStudio } from './usePage';
@@ -17,8 +18,6 @@ interface PagePanelProps {
 
 export function PagePanel({ page, hasBorderColor }: PagePanelProps) {
   const { size, cropped, position, border } = page;
-  const place = (start: string, end: string) =>
-    position === 0.5 ? 'Center' : `${Math.round(Math.abs(position - 0.5) * 200)}% ${position < 0.5 ? start : end}`;
   return (
     <Section title="Page" status={size ? `${size.width}×${size.height}` : 'As is'}>
       <select
@@ -76,15 +75,7 @@ export function PagePanel({ page, hasBorderColor }: PagePanelProps) {
         </>
       ) : null}
       {cropped ? (
-        <SliderRow
-          label="Crop Position"
-          display={cropped === 'sideways' ? place('left', 'right') : place('up', 'down')}
-          value={position}
-          min={0}
-          max={1}
-          step={0.05}
-          onChange={page.setPosition}
-        />
+        <CropSlider side={cropped} position={position} onChange={page.setPosition} />
       ) : null}
       {size?.ppi ? (
         <p className="hint">

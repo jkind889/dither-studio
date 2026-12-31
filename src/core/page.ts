@@ -46,8 +46,12 @@ export interface PageLayout {
   rows: number;
 }
 
-export function layoutPage({ width, height }: PageSize, pixelScale: number): PageLayout {
-  const wanted = pixelScale * Math.max(1, Math.max(width, height) / REFERENCE_SIDE);
+export function layoutPage(
+  { width, height }: PageSize,
+  pixelScale: number,
+  reference = REFERENCE_SIDE,
+): PageLayout {
+  const wanted = pixelScale * Math.max(1, Math.max(width, height) / reference);
   let cell = Math.max(1, Math.round(wanted));
   let nearest = Infinity;
   for (let c = 1; c <= wanted * (1 + SNAP); c++) {

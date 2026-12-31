@@ -1,4 +1,5 @@
 import type { PixelBuffer } from '../types';
+import type { Crop } from './videoShape';
 
 export type MediaSourceKind = 'video-file' | 'webcam';
 
@@ -204,13 +205,15 @@ export function isVideoFrameReady(video: HTMLVideoElement): boolean {
 
 /**
  * Reads the video's current frame as RGBA pixels at the target size, or returns
- * null when there is no frame to read. Reuse one `scratchCanvas` across frames.
+ * null when there is no frame to read. Reuse one `scratchCanvas` across frames. `crop` reads only
+ * that part of the video.
  */
 export function sampleVideoFrameToBuffer(
   video: HTMLVideoElement,
   scratchCanvas: HTMLCanvasElement,
   targetWidth: number,
   targetHeight: number,
+  crop?: Crop | null,
 ): PixelBuffer | null {
   const width = Math.floor(targetWidth);
   const height = Math.floor(targetHeight);
@@ -227,7 +230,11 @@ export function sampleVideoFrameToBuffer(
   ctx.imageSmoothingQuality = 'medium';
   // Replace instead of blend, or a transparent clip would pile up its old frames.
   ctx.globalCompositeOperation = 'copy';
-  ctx.drawImage(video, 0, 0, width, height);
+  if (crop) {
+    ctx.drawImage(video, crop.x, crop.y, crop.width, crop.height, 0, 0, width, height);
+  } else {
+    ctx.drawImage(video, 0, 0, width, height);
+  }
   return { width, height, data: ctx.getImageData(0, 0, width, height).data };
 }
 

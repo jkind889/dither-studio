@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 import { getAlgorithmMeta } from '../core/algorithms';
+import { croppedSide, VIDEO_SHAPES, type VideoShape } from '../core/media/videoShape';
 import { AdjustPanel } from '../ui/AdjustPanel';
 import { BlocksPanel } from '../ui/BlocksPanel';
+import { CropSlider } from '../ui/CropSlider';
 import { EnginePanel } from '../ui/EnginePanel';
 import { GlowPanel } from '../ui/GlowPanel';
 import { GradientPanel } from '../ui/GradientPanel';
@@ -37,6 +39,14 @@ export function GlowApp() {
     },
     [openFile],
   );
+  // The size of a video is known by the time its first frame is measured.
+  const cropped =
+    source && metrics
+      ? croppedSide(
+          { width: source.element.videoWidth, height: source.element.videoHeight },
+          video.shape,
+        )
+      : null;
   const pickFile = () => fileInputRef.current?.click();
 
   return (
@@ -71,6 +81,20 @@ export function GlowApp() {
               {isWebcam ? 'Stop Cam' : 'Webcam'}
             </button>
           </div>
+          <select
+            aria-label="Shape"
+            value={video.shape}
+            onChange={(e) => video.setShape(e.target.value as VideoShape)}
+          >
+            {VIDEO_SHAPES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+          {cropped ? (
+            <CropSlider side={cropped} position={video.cropPosition} onChange={video.setCropPosition} />
+          ) : null}
           {notice ? (
             <p className="hint" role="status" style={{ color: 'var(--accent)' }}>
               {notice}
