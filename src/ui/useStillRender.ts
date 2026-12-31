@@ -16,9 +16,11 @@ export type StillInput = {
   source: PixelBuffer;
   /** The adjusted picture before any gradient map */
   toned: PixelBuffer;
-  /** The untouched picture, and the scale that `toned` was reduced by */
-  original: PixelBuffer;
+  /** The unadjusted picture on the page, and the scale that `toned` was reduced by */
+  photo: PixelBuffer;
   pixelScale: number;
+  /** The same part of the picture in more detail, to show next to the preview */
+  original: PixelBuffer;
 } & (
   | {
       kind: 'dither';
@@ -104,10 +106,10 @@ export function useStillRender(input: StillInput | null): StillRenderState {
 
 /** The unadjusted picture on the dither's own pixel grid */
 export function preparePhotoLayer({
-  original,
+  photo,
   pixelScale,
-}: Pick<StillInput, 'original' | 'pixelScale'>): PixelBuffer {
-  return preprocessBuffer(original, {
+}: Pick<StillInput, 'photo' | 'pixelScale'>): PixelBuffer {
+  return preprocessBuffer(photo, {
     pixelScale,
     brightness: 0,
     contrast: 0,
@@ -118,7 +120,8 @@ export function preparePhotoLayer({
 
 /**
  * Finishes a render with transparency, layers and glow. Photo and gradient layers come from the
- * render's own settings, so they always match its size. A glowing picture comes back enlarged.
+ * render's own settings, so they always match its size. A glowing `picture` comes back enlarged,
+ * and `plain` is the same without its light.
  */
 export function useFinishedPicture(
   render: StillRender | null,
@@ -127,32 +130,34 @@ export function useFinishedPicture(
   transparentInk: number | null,
   /** 0 for none */
   glow: number,
-): PixelBuffer | null {
+): { picture: PixelBuffer | null; plain: PixelBuffer | null } {
   const input = render?.input;
-  const original = input?.original;
+  const source = input?.photo;
   const pixelScale = input?.pixelScale ?? 1;
   const toned = input?.toned;
   const hasPhoto = layers.some((l) => l.kind === 'photo');
   const hasGradient = layers.some((l) => l.kind === 'gradient');
 
   const photo = useMemo(
-    () => (original && hasPhoto ? preparePhotoLayer({ original, pixelScale }) : null),
-    [original, pixelScale, hasPhoto],
+    () => (source && hasPhoto ? preparePhotoLayer({ photo: source, pixelScale }) : null),
+    [source, pixelScale, hasPhoto],
   );
   const gradient = useMemo(
     () => (toned && hasGradient ? applyGradientMap(toned, gradientStops) : null),
     [toned, gradientStops, hasGradient],
   );
 
-  const finished = useMemo(() => {
+  const plain = useMemo(() => {
     if (!render) return null;
     const transparent =
       transparentInk === null ? undefined : render.dither?.palette[transparentInk];
     return finishPicture(render.buffer, { layers, transparent, photo, gradient });
   }, [render, layers, transparentInk, photo, gradient]);
 
-  return useMemo(() => {
-    if (!finished || !render?.dither || glow === 0) return finished;
-    return glowPicture(finished, render.buffer, lightestInk(render.dither.palette), glow);
-  }, [finished, render, glow]);
+  const picture = useMemo(() => {
+    if (!plain || !render?.dither || glow === 0) return plain;
+    return glowPicture(plain, render.buffer, lightestInk(render.dither.palette), glow);
+  }, [plain, render, glow]);
+
+  return { picture, plain };
 }

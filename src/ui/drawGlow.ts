@@ -51,9 +51,24 @@ export function drawGlow(
 }
 
 /**
- * An enlarged copy of a finished still with light spilling from one ink. `dithered` is the
+ * A finished still enlarged by `scale`, with light spilling from one ink. `dithered` is the
  * picture before its layers, which shows where that ink is.
  */
+export function drawGlowingPicture(
+  finished: PixelBuffer,
+  dithered: PixelBuffer,
+  ink: RGB,
+  amount: number,
+  scale: number,
+): HTMLCanvasElement {
+  const [picture, light, target] = [0, 1, 2].map(() => document.createElement('canvas'));
+  putBuffer(picture!, finished);
+  putBuffer(light!, glowLayer(dithered, ink, finished));
+  compose(target!, picture!, light!, scale, amount);
+  return target!;
+}
+
+/** The same, at a size that suits the screen */
 export function glowPicture(
   finished: PixelBuffer,
   dithered: PixelBuffer,
@@ -61,12 +76,9 @@ export function glowPicture(
   amount: number,
   maxSide?: number,
 ): PixelBuffer {
-  const [picture, light, target] = [0, 1, 2].map(() => document.createElement('canvas'));
-  putBuffer(picture!, finished);
-  putBuffer(light!, glowLayer(dithered, ink, finished));
   const scale = stillGlowScale(finished.width, finished.height, maxSide);
-  const ctx = compose(target!, picture!, light!, scale, amount);
-  if (!ctx) return finished;
-  const { width, height } = target!;
-  return { width, height, data: ctx.getImageData(0, 0, width, height).data };
+  const canvas = drawGlowingPicture(finished, dithered, ink, amount, scale);
+  const { width, height } = canvas;
+  const pixels = canvas.getContext('2d')?.getImageData(0, 0, width, height);
+  return pixels ? { width, height, data: pixels.data } : finished;
 }

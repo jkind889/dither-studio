@@ -30,6 +30,8 @@ export interface PsdLayerInput {
 export interface DitherPsdOptions {
   /** Add one editable layer per palette color. Ignored above `MAX_INKS` colors (default: false) */
   splitInkLayers?: boolean;
+  /** Pixels per inch that the document opens at (default: 72) */
+  ppi?: number;
 }
 
 function toByte(v: number): number {
@@ -469,6 +471,7 @@ export function exportLayeredPsd(
   height: number,
   layers: PsdLayerInput[],
   composite?: PixelBuffer,
+  ppi = 72,
 ): FileBytes {
   assertSize(width, height, 'Canvas');
   if (layers.length === 0) throw new RangeError('A layered .psd needs at least one layer');
@@ -511,7 +514,7 @@ export function exportLayeredPsd(
     out.u16(0); // unnamed
     out.section(() => {
       for (let axis = 0; axis < 2; axis++) {
-        out.u32(72 * 65536); // 16.16 fixed point
+        out.u32(Math.round(ppi * 65536)); // 16.16 fixed point
         out.u16(1); // pixels per inch
         out.u16(1); // show the side in inches
       }
@@ -605,7 +608,11 @@ const RISO_INK_OPACITY = Math.round(0.88 * 255);
  * Exports a Risograph separation as editable Photoshop layers: paper stock at the bottom and
  * one multiply layer per ink, screened exactly like the studio preview.
  */
-export function exportRisographToPsd(source: PixelBuffer, config: RisoConfig): FileBytes {
+export function exportRisographToPsd(
+  source: PixelBuffer,
+  config: RisoConfig,
+  ppi?: number,
+): FileBytes {
   const { width, height } = source;
   const layers: PsdLayerInput[] = [
     {
@@ -621,7 +628,13 @@ export function exportRisographToPsd(source: PixelBuffer, config: RisoConfig): F
       opacity: RISO_INK_OPACITY,
     })),
   ];
-  return exportLayeredPsd(width, height, layers, runRisographSeparation(source, config).buffer);
+  return exportLayeredPsd(
+    width,
+    height,
+    layers,
+    runRisographSeparation(source, config).buffer,
+    ppi,
+  );
 }
 
 /**
@@ -691,5 +704,5 @@ export function exportDitherToPsd(
     });
   }
 
-  return exportLayeredPsd(width, height, layers, buffer);
+  return exportLayeredPsd(width, height, layers, buffer, options.ppi);
 }

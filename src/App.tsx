@@ -9,12 +9,13 @@ import { exportTspToSvg, solveStippleTsp } from './core/algorithms/tspLine';
 import { applyColorBlocks } from './core/blocks';
 import { rgbToHex } from './core/color';
 import { applyEnhancements } from './core/enhance';
-import { exportBufferToPng, exportDitherToSvg, triggerDownload } from './core/exporters';
-import { GLOW_GIF_COLORS } from './core/glow';
+import { exportDitherToSvg, triggerDownload } from './core/exporters';
+import { GLOW_GIF_COLORS, lightestInk, stillGlowScale } from './core/glow';
 import { applyGradientMap } from './core/gradientMap';
 import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
 import { exportDitherToPsd, exportRisographToPsd } from './core/photoshop';
 import type { LookSettings } from './core/looks';
+import { sizeSvg } from './core/page';
 import { preprocessBuffer } from './core/preprocess';
 import { DEFAULT_RISO_CONFIG } from './core/risograph';
 import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
@@ -22,23 +23,28 @@ import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
 import { DEFAULT_WORDS } from './core/lettering';
 import { DEFAULT_LATTICE, resolvePaper } from './core/stencil';
-import type { AlgorithmId, PixelBuffer, RisoConfig, RisoInkLayer } from './core/types';
+import type { AlgorithmId, RisoConfig, RisoInkLayer } from './core/types';
 import { encodeLoopGifAsync } from './core/worker/loopGif';
 import { LoopCanvas, PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
 import { AdjustPanel } from './ui/AdjustPanel';
 import { BlocksPanel } from './ui/BlocksPanel';
 import { ColorField } from './ui/ColorField';
+import { drawGlowingPicture } from './ui/drawGlow';
 import { EnginePanel } from './ui/EnginePanel';
 import { GlowPanel } from './ui/GlowPanel';
 import { GradientPanel } from './ui/GradientPanel';
 import { LayersPanel } from './ui/LayersPanel';
+import { loadPicture, type Picture } from './ui/loadPicture';
 import { LooksPanel } from './ui/LooksPanel';
 import { MotionPanel } from './ui/MotionPanel';
+import { PagePanel } from './ui/PagePanel';
 import { PalettePanel } from './ui/PalettePanel';
+import { enlarge, savePng } from './ui/savePng';
 import { Section } from './ui/Section';
 import { buildStencilMask, STENCIL_FONTS, type StencilSettings } from './ui/stencilMask';
 import { StencilPanel } from './ui/StencilPanel';
 import { useDitherSettings } from './ui/useDitherSettings';
+import { usePage } from './ui/usePage';
 import { useLoopRender, type LoopInput } from './ui/useLoopRender';
 import {
   useFinishedPicture,
@@ -58,37 +64,6 @@ const DEFAULT_STENCIL: StencilSettings = {
   paper: null,
 };
 
-function loadImageFile(file: File): Promise<PixelBuffer> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const img = new Image();
-    img.onload = () => {
-      // Cap longest dimension for instant interactive feedback
-      const maxDim = 960;
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const w = Math.max(1, Math.round(img.width * scale));
-      const h = Math.max(1, Math.round(img.height * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      URL.revokeObjectURL(url);
-      if (!ctx) {
-        reject(new Error('Could not acquire 2D context'));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, w, h);
-      const data = ctx.getImageData(0, 0, w, h);
-      resolve({ width: w, height: h, data: data.data });
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('Failed to decode image'));
-    };
-    img.src = url;
-  });
-}
-
 /** Exports made from the rendered preview, which must be up to date first */
 type PreviewExport = 'png' | 'svg' | 'psd' | 'tsp';
 
@@ -103,10 +78,7 @@ function describeRender({ input, durationMs }: StillRender): string {
 export function App() {
   const [mode, setMode] = useState<StudioMode>('single');
   const [sampleId, setSampleId] = useState<SampleId>('rotunda-glow');
-  const [customSource, setCustomSource] = useState<{
-    name: string;
-    buffer: PixelBuffer;
-  } | null>(null);
+  const [customSource, setCustomSource] = useState<Picture | null>(null);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -167,16 +139,16 @@ export function App() {
     [paletteRgb, stencil.paper],
   );
   const isRiso = mode === 'risograph';
-  const sourceBuffer = useMemo(
-    () => customSource?.buffer ?? generateSample(sampleId, 640, 480),
-    [customSource, sampleId],
-  );
+  const sample = useMemo(() => generateSample(sampleId, 640, 480), [sampleId]);
+  const { pixelScale } = preprocess;
+  const page = usePage(customSource?.full ?? sample, customSource?.small ?? sample, pixelScale);
+  const { fitted, remainingScale, original: uncut, cell } = page;
 
   const enhanced = useMemo(() => {
-    const base = preprocessBuffer(sourceBuffer, preprocess);
+    const base = preprocessBuffer(fitted, { ...preprocess, pixelScale: remainingScale });
     if (sharpenAmount === 0 && sCurve === 0) return base;
     return applyEnhancements(base, { sharpenAmount, sharpenRadius, sCurve });
-  }, [sourceBuffer, preprocess, sharpenAmount, sharpenRadius, sCurve]);
+  }, [fitted, remainingScale, preprocess, sharpenAmount, sharpenRadius, sCurve]);
 
   /** The adjusted picture before any gradient map: the wipe's "before" side */
   const toned = useMemo(
@@ -195,10 +167,15 @@ export function App() {
     () => buildStencilMask(stencil, gridWidth, gridHeight),
     [stencil, gridWidth, gridHeight],
   );
-  const { pixelScale } = preprocess;
   const stillBase = useMemo(
-    () => ({ source: prepared, toned, original: sourceBuffer, pixelScale }),
-    [prepared, toned, sourceBuffer, pixelScale],
+    () => ({
+      source: prepared,
+      toned,
+      photo: fitted,
+      pixelScale: remainingScale,
+      original: uncut,
+    }),
+    [prepared, toned, fitted, remainingScale, uncut],
   );
 
   const ditherInputA = useMemo<StillInput | null>(
@@ -235,8 +212,14 @@ export function App() {
   /** The single, left (A) or Risograph preview: the one that exports are made from */
   const main = useStillRender(ditherInputA ?? risoInput);
   const second = useStillRender(inputB);
-  const mainPicture = useFinishedPicture(main.shown, layers, gradientStops, transparentInk, glow);
-  const secondPicture = useFinishedPicture(second.shown, layers, gradientStops, transparentInk, glow);
+  const { picture: mainPicture, plain: mainPlain } = useFinishedPicture(main.shown, layers, gradientStops, transparentInk, glow);
+  const { picture: secondPicture } = useFinishedPicture(
+    second.shown,
+    layers,
+    gradientStops,
+    transparentInk,
+    glow,
+  );
   const [motion, setMotion] = useState<LoopMotion | null>(null);
   const [loopSeconds, setLoopSeconds] = useState(2);
   const [isSavingLoop, setIsSavingLoop] = useState(false);
@@ -270,8 +253,11 @@ export function App() {
         return;
       }
       if (!file.type.startsWith('image/')) return;
-      const buffer = await loadImageFile(file);
-      setCustomSource({ name: file.name, buffer });
+      try {
+        setCustomSource(await loadPicture(file));
+      } catch (err) {
+        setMediaNotice(err instanceof Error ? err.message : 'Failed to open the picture');
+      }
     },
     [importAco],
   );
@@ -299,20 +285,53 @@ export function App() {
     }));
   };
 
-  const handleExportPng = () => {
-    if (!mainPicture) return;
-    // A glowing picture is already enlarged.
-    const enlarged = mainPicture.width / (main.shown?.buffer.width ?? mainPicture.width);
-    exportBufferToPng(
-      mainPicture,
-      Math.max(1, Math.round(preprocess.pixelScale / enlarged)),
-      `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`,
-    );
+  const handleExportPng = async () => {
+    if (!mainPlain || !main.shown) return;
+    const { buffer, dither } = main.shown;
+    let canvas: HTMLCanvasElement;
+    if (glow > 0 && dither) {
+      // Small pictures are enlarged further than their dots need, so the light has room to be soft.
+      const soft = stillGlowScale(buffer.width, buffer.height);
+      const scale = page.size ? cell : soft * Math.max(1, Math.round(cell / soft));
+      canvas = drawGlowingPicture(mainPlain, buffer, lightestInk(dither.palette), glow, scale);
+    } else {
+      canvas = enlarge(mainPlain, cell);
+    }
+    const size = page.size ?? { width: canvas.width, height: canvas.height, ppi: null };
+    try {
+      await savePng(canvas, size, `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`);
+    } catch (err) {
+      setMediaNotice(err instanceof Error ? err.message : 'PNG export failed');
+    }
+  };
+
+  /** Vector pictures at the size of the page */
+  const fitPage = (svg: string) => (page.size ? sizeSvg(svg, page.size) : svg);
+
+  /** Risograph sheets are larger than the page by a margin with marks for trimming. */
+  const exportPlates = () => {
+    const ppi = page.size?.ppi;
+    const margin = ppi ? ppi / 4 : 24;
+    const { combinedSvg, plates } = exportRisographPlatesToSvg(prepared, riso, {
+      scale: cell,
+      margin,
+    });
+    const sheet = {
+      width: prepared.width * cell + 2 * margin,
+      height: prepared.height * cell + 2 * margin,
+      ppi: ppi ?? null,
+    };
+    return {
+      combinedSvg: sizeSvg(combinedSvg, sheet),
+      plates: plates.map((p) => ({ ...p, svg: sizeSvg(p.svg, sheet) })),
+    };
   };
 
   const handleExportPsd = () => {
+    // One pixel per dot, which Photoshop still shows at the size of the page
+    const psdPpi = page.size?.ppi ? page.size.ppi / cell : undefined;
     if (mode === 'risograph') {
-      const bytes = exportRisographToPsd(prepared, riso);
+      const bytes = exportRisographToPsd(prepared, riso, psdPpi);
       triggerDownload(
         new Blob([bytes.buffer as ArrayBuffer], { type: 'image/vnd.adobe.photoshop' }),
         'dither-risograph-layers.psd',
@@ -321,7 +340,7 @@ export function App() {
     }
     const result = main.shown?.dither;
     if (!result) return;
-    const bytes = exportDitherToPsd(result, toned, { splitInkLayers: true });
+    const bytes = exportDitherToPsd(result, toned, { splitInkLayers: true, ppi: psdPpi });
     triggerDownload(
       new Blob([bytes.buffer as ArrayBuffer], { type: 'image/vnd.adobe.photoshop' }),
       `dither-${algorithmA}.psd`,
@@ -329,11 +348,9 @@ export function App() {
   };
 
   const handleExportSvg = () => {
-    const scale = Math.max(1, preprocess.pixelScale);
+    const scale = cell;
     if (mode === 'risograph') {
-      const { combinedSvg } = exportRisographPlatesToSvg(prepared, riso, {
-        scale,
-      });
+      const { combinedSvg } = exportPlates();
       triggerDownload(
         new Blob([combinedSvg], { type: 'image/svg+xml;charset=utf-8' }),
         'dither-riso-combined.svg',
@@ -353,14 +370,14 @@ export function App() {
         scale,
       );
       triggerDownload(
-        new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+        new Blob([fitPage(svg)], { type: 'image/svg+xml;charset=utf-8' }),
         'dither-voronoi-stipple.svg',
       );
       return;
     }
     const svg = exportDitherToSvg(result, scale);
     triggerDownload(
-      new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+      new Blob([fitPage(svg)], { type: 'image/svg+xml;charset=utf-8' }),
       `dither-${algorithmA}.svg`,
     );
   };
@@ -376,16 +393,16 @@ export function App() {
       tour,
       rgbToHex(paletteRgb[ink]!),
       rgbToHex(paletteRgb[paper]!),
-      { scale: Math.max(1, preprocess.pixelScale), strokeWidth: 0.9 },
+      { scale: cell, strokeWidth: 0.9 },
     );
     triggerDownload(
-      new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
+      new Blob([fitPage(svg)], { type: 'image/svg+xml;charset=utf-8' }),
       'dither-tsp-single-line.svg',
     );
   };
 
   const runExport = (kind: PreviewExport) => {
-    if (kind === 'png') handleExportPng();
+    if (kind === 'png') void handleExportPng();
     else if (kind === 'svg') handleExportSvg();
     else if (kind === 'psd') handleExportPsd();
     else handleExportTspSvg();
@@ -415,7 +432,7 @@ export function App() {
         frames: loop.frames,
         delayMs: (loopSeconds * 1000) / LOOP_FRAME_COUNT,
         // Glowing frames are already enlarged.
-        scale: glow > 0 ? 1 : Math.max(1, pixelScale),
+        scale: glow > 0 ? 1 : Math.max(1, Math.floor(pixelScale)),
         maxColors: glow > 0 ? GLOW_GIF_COLORS : undefined,
       });
       triggerDownload(
@@ -432,9 +449,7 @@ export function App() {
   const handleExportRisoPlates = () => {
     if (isExportingPlatesRef.current) return;
     isExportingPlatesRef.current = true;
-    const { plates } = exportRisographPlatesToSvg(prepared, riso, {
-      scale: Math.max(1, preprocess.pixelScale),
-    });
+    const { plates } = exportPlates();
     plates.forEach((plate, idx) => {
       const safeName = plate.id.replace(/[^a-zA-Z0-9_-]/g, '-') || `plate-${idx + 1}`;
       setTimeout(() => {
@@ -455,7 +470,7 @@ export function App() {
   const renderMs = main.shown?.durationMs ?? 0;
 
   /** Belongs to the render on screen, so both change together when the image does. */
-  const original = main.shown?.input.original ?? sourceBuffer;
+  const original = main.shown?.input.original ?? uncut;
   const renderError = main.error ?? second.error;
 
   /** Every preview on screen shares one frame size, so pictures line up for comparison. */
@@ -587,6 +602,8 @@ export function App() {
             }}
           />
         </section>
+
+        <PagePanel page={page} />
 
         {mode !== 'risograph' ? (
           <>
@@ -811,7 +828,12 @@ export function App() {
           </Section>
         ) : null}
 
-        <AdjustPanel settings={settings} width={prepared.width} height={prepared.height} />
+        <AdjustPanel
+          settings={settings}
+          width={prepared.width}
+          height={prepared.height}
+          dot={page.size && { cell, ppi: page.size.ppi }}
+        />
       </aside>
 
       <main

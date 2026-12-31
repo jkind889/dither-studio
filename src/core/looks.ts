@@ -170,8 +170,8 @@ function readSettings(value: unknown): LookSettings | null {
     typeof serpentine !== 'boolean' ||
     typeof useOklab !== 'boolean' ||
     typeof mixInks !== 'boolean' ||
-    !isWithin(pixelScale, 1, 6) ||
-    !Number.isInteger(pixelScale) ||
+    // Half is for large pages. Anywhere else it counts as 1.
+    !(pixelScale === 0.5 || (isWithin(pixelScale, 1, 6) && Number.isInteger(pixelScale))) ||
     !isWithin(glow, 0, 1) ||
     !isInkList(inks) ||
     !(gradient === null || isStopList(gradient))
