@@ -9,7 +9,7 @@ import { useSavedBook, type SavedBook, type SavedBookConfig } from './useSavedBo
 
 const CONFIG: SavedBookConfig<Palette> = {
   itemsKey: 'dither-studio:palettes',
-  selectedKey: 'dither-studio:palette-in-use',
+  selectedKey: 'palette-in-use',
   initial: DEFAULT_PALETTE_BOOK,
   select: selectPalette,
   serialize: serializeCustomPalettes,

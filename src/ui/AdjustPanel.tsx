@@ -5,7 +5,7 @@ import type { DitherSettings } from './useDitherSettings';
 
 interface AdjustPanelProps {
   settings: DitherSettings;
-  /** Size of the dithered picture */
+  /** Size of the dithered picture, 0 while there is none */
   width: number;
   height: number;
 }
@@ -23,7 +23,7 @@ export function AdjustPanel({ settings, width, height }: AdjustPanelProps) {
     setSCurve,
   } = settings;
   return (
-    <Section title="Pre-Process" status={`${width}×${height}`}>
+    <Section title="Pre-Process" status={width > 0 ? `${width}×${height}` : 'No picture'}>
       <div className="control-row">
         <div className="control-label">
           <span>Pixel Scale</span>

@@ -2,6 +2,13 @@
 
 Interactive bitmap, dithering, and Risograph print studio built with TypeScript, React, and Vite.
 
+## Two apps, one core
+
+- **Dither Studio** (`/`, `src/App.tsx`): pictures and words for posters and print, including text in motion.
+- **Things That Glow** (`/glow/`, `src/glow/`): video and webcam made of light, saved as GIF or WebM.
+
+Both use the engines in `src/core/` and the panels in `src/ui/`. They share your saved palettes, patterns and looks, but each remembers its own selection. Video is still in Dither Studio too, until it is taken out.
+
 ## What's included in v0.1
 
 - **9 dithering engines** (`src/core/algorithms/`):
@@ -31,7 +38,7 @@ Interactive bitmap, dithering, and Risograph print studio built with TypeScript,
 
 ```sh
 npm install
-npm run dev       # http://localhost:5185
+npm run dev       # http://localhost:5185 and http://localhost:5185/glow/
 npm test          # Vitest core unit suite
 npm run build     # Typecheck + production bundle
 ```

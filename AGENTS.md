@@ -14,7 +14,10 @@ Keep image-processing math cleanly decoupled from React and browser DOM APIs so 
   - **Rule:** Use deterministic PRNG seeds (e.g., Mulberry32) for any stochastic algorithm so unit tests and visual benchmarks are reproducible.
 - `src/core/exporters.ts` — Pure SVG string generation (`exportDitherToSvg`) plus thin browser download helpers. Keep pure serialization functions separate from `document`/`Blob` helpers so they stay testable in Node.
 - `src/core/gpu/` (future) — WebGL 2 / WebGPU shader pipeline. Must include CPU fallback and parity checks against `src/core/algorithms/`.
-- `src/ui/` & `src/App.tsx` — React studio UI. Keep UI state thin; delegate all pixel math to `src/core/`.
+- `src/ui/` — React panels and hooks shared by both apps. Keep UI state thin; delegate all pixel math to `src/core/`.
+- `src/App.tsx` — **Dither Studio**, for pictures and words: posters, print, and text in motion.
+- `src/glow/` — **Things That Glow**, for video. Served at `/glow/`.
+  - **Rule:** Before adding a feature, decide which app it belongs to. Pictures and words go in Dither Studio, video goes in Things That Glow. Only add to both when both need it.
 
 ## 2. Parallel Worktree Discipline (Avoid Merge Conflicts)
 

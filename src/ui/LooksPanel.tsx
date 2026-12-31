@@ -17,7 +17,7 @@ import { useSavedBook, type SavedBookConfig } from './useSavedBook';
 
 const CONFIG: SavedBookConfig<Look> = {
   itemsKey: 'dither-studio:looks',
-  selectedKey: 'dither-studio:look-in-use',
+  selectedKey: 'look-in-use',
   initial: DEFAULT_LOOK_BOOK,
   select: selectLook,
   serialize: JSON.stringify,
@@ -28,6 +28,8 @@ interface LooksPanelProps {
   /** What the studio is set to now */
   settings: LookSettings;
   onApply: (settings: LookSettings, name: string) => void;
+  /** Starts with the look that was picked last, instead of plain settings */
+  appliesOnStart?: boolean;
 }
 
 /** Space left around a tile that was scrolled to. Keep in step with the `.look-tiles` padding. */
@@ -66,7 +68,7 @@ function LookTile({ look, isInUse, onPick }: LookTileProps) {
   );
 }
 
-export function LooksPanel({ settings, onApply }: LooksPanelProps) {
+export function LooksPanel({ settings, onApply, appliesOnStart = false }: LooksPanelProps) {
   const { book, setBook, isSaved } = useSavedBook(CONFIG);
   const [isRenaming, setIsRenaming] = useState(false);
   /** The studio as it was before a look replaced it */
@@ -77,6 +79,12 @@ export function LooksPanel({ settings, onApply }: LooksPanelProps) {
   const isInUse = isSameLook(current.settings, settings);
   const isOwn = isInUse && custom.includes(current);
   const shownId = isInUse ? current.id : null;
+
+  const startRef = useRef(appliesOnStart ? () => onApply(current.settings, current.name) : null);
+  useEffect(() => {
+    startRef.current?.();
+    startRef.current = null;
+  }, []);
 
   // Brings the look in use into the part of the list that shows, without moving the sidebar.
   const tilesRef = useRef<HTMLDivElement | null>(null);

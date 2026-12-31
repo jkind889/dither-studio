@@ -3,8 +3,8 @@ import { runDitherWithShape } from '../core/algorithms/shapedDither';
 import { applyColorBlocks } from '../core/blocks';
 import { rgbToHex } from '../core/color';
 import { applyEnhancements } from '../core/enhance';
-import { triggerDownload } from '../core/exporters';
-import { GLOW_GIF_COLORS, lightestInk } from '../core/glow';
+import { exportBufferToPng, triggerDownload } from '../core/exporters';
+import { GLOW_GIF_COLORS, GLOW_SCALE, lightestInk } from '../core/glow';
 import { isWebGL2Supported, supportsGpuAlgorithm, WebGLDitherPipeline } from '../core/gpu';
 import { applyGradientMap } from '../core/gradientMap';
 import { GIF_FRAME_MS, gifFrameSize, planGifLoop, type GifLoopPlan } from '../core/media/gifCapture';
@@ -26,7 +26,8 @@ import {
 } from '../core/media/videoController';
 import { preprocessBuffer } from '../core/preprocess';
 import { runRisographSeparation } from '../core/risograph';
-import type { AlgorithmId, PixelBuffer, RisoConfig } from '../core/types';
+import { knockOutColor } from '../core/transparency';
+import type { AlgorithmId, PixelBuffer, RGB, RisoConfig } from '../core/types';
 import { CanvasVideoRecorder, isWebMRecordingSupported } from '../core/videoExport';
 import { encodeLoopGifAsync, type LoopGifRequest } from '../core/worker/loopGif';
 import { drawGlow } from './drawGlow';
@@ -72,6 +73,8 @@ interface VideoStudioOptions {
   /** Runs when a video or webcam opens. Keep it the same between renders, like `onNotice`. */
   onOpen: () => void;
   onNotice: (message: string | null) => void;
+  /** Start of every exported file's name */
+  filePrefix?: string;
 }
 
 /** A playing video or webcam: opening it, drawing its frames dithered, and saving them */
@@ -82,7 +85,9 @@ export function useVideoStudio({
   paperFor,
   onOpen,
   onNotice,
+  filePrefix = 'dither',
 }: VideoStudioOptions) {
+  const fileName = `${filePrefix}-${riso ? 'riso' : settings.algorithm}`;
   const {
     preprocess,
     sharpenAmount,
@@ -473,7 +478,7 @@ export function useVideoStudio({
                 scale: isGlowing ? 1 : Math.max(1, preprocess.pixelScale),
                 maxColors: isGlowing ? GLOW_GIF_COLORS : undefined,
               },
-              `dither-${riso ? 'riso' : algorithm}.gif`,
+              `${fileName}.gif`,
             );
           }
         }
@@ -491,6 +496,7 @@ export function useVideoStudio({
       algorithm,
       blocks,
       blocksEnabled,
+      fileName,
       glow,
       gradientEnabled,
       gradientStops,
@@ -517,7 +523,7 @@ export function useVideoStudio({
         const blob = await recorderRef.current.stop();
         triggerDownload(
           blob,
-          `dither-${riso ? 'riso' : algorithm}.webm`,
+          `${fileName}.webm`,
         );
       } catch (err) {
         onNotice(
@@ -567,6 +573,23 @@ export function useVideoStudio({
     }
   };
 
+  /** Saves the frame on screen as a PNG, with one ink left out if given */
+  const exportFrame = (transparent: RGB | null) => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
+    const { width, height } = canvas;
+    const frame = { width, height, data: ctx.getImageData(0, 0, width, height).data };
+    exportBufferToPng(
+      transparent ? knockOutColor(frame, transparent) : frame,
+      // A glowing frame is already enlarged.
+      glow > 0 && !riso
+        ? Math.max(1, Math.round(preprocess.pixelScale / GLOW_SCALE))
+        : Math.max(1, preprocess.pixelScale),
+      `${fileName}-frame.png`,
+    );
+  };
+
   return {
     source,
     isPlaying,
@@ -604,6 +627,7 @@ export function useVideoStudio({
     toggleRecording,
     isRecordingWebM,
     webmAvailable,
+    exportFrame,
   };
 }
 

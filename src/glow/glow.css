@@ -1,0 +1,36 @@
+/* The same studio with the lights off: warmer accent, darker room */
+:root {
+  --bg: #08080c;
+  --panel: #101117;
+  --panel-alt: #171922;
+  --accent: #ffd873;
+}
+
+.glow-title {
+  text-shadow: 0 0 12px var(--accent);
+}
+
+.glow-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 34ch;
+  text-align: center;
+}
+
+.glow-empty h2 {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 15px;
+  font-weight: 400;
+}
+
+.glow-empty p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.glow-empty a {
+  color: var(--text);
+}

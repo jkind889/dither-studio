@@ -10,12 +10,11 @@ import { applyColorBlocks } from './core/blocks';
 import { rgbToHex } from './core/color';
 import { applyEnhancements } from './core/enhance';
 import { exportBufferToPng, exportDitherToSvg, triggerDownload } from './core/exporters';
-import { GLOW_SCALE, GLOW_GIF_COLORS } from './core/glow';
+import { GLOW_GIF_COLORS } from './core/glow';
 import { applyGradientMap } from './core/gradientMap';
 import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
 import { exportDitherToPsd, exportRisographToPsd } from './core/photoshop';
 import type { LookSettings } from './core/looks';
-import { addPalette } from './core/palettes';
 import { preprocessBuffer } from './core/preprocess';
 import { DEFAULT_RISO_CONFIG } from './core/risograph';
 import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
@@ -23,7 +22,6 @@ import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
 import { DEFAULT_WORDS } from './core/lettering';
 import { DEFAULT_LATTICE, resolvePaper } from './core/stencil';
-import { knockOutColor } from './core/transparency';
 import type { AlgorithmId, PixelBuffer, RisoConfig, RisoInkLayer } from './core/types';
 import { encodeLoopGifAsync } from './core/worker/loopGif';
 import { LoopCanvas, PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
@@ -31,7 +29,8 @@ import { AdjustPanel } from './ui/AdjustPanel';
 import { BlocksPanel } from './ui/BlocksPanel';
 import { ColorField } from './ui/ColorField';
 import { EnginePanel } from './ui/EnginePanel';
-import { GradientEditor } from './ui/GradientEditor';
+import { GlowPanel } from './ui/GlowPanel';
+import { GradientPanel } from './ui/GradientPanel';
 import { LayersPanel } from './ui/LayersPanel';
 import { LooksPanel } from './ui/LooksPanel';
 import { MotionLightPanel } from './ui/MotionLightPanel';
@@ -48,9 +47,9 @@ import {
   type StillInput,
   type StillRender,
 } from './ui/useStillRender';
-import { SliderRow } from './ui/SliderRow';
-import { GIF_BURST_FRAMES, useVideoStudio } from './ui/useVideoStudio';
-import { VideoViewport } from './ui/VideoViewport';
+import { useVideoStudio } from './ui/useVideoStudio';
+import { VideoExportButtons } from './ui/VideoExportButtons';
+import { VideoStage } from './ui/VideoStage';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
 
@@ -154,14 +153,12 @@ export function App() {
     blocks,
     setBlocks,
     gradientStops,
-    setGradientStops,
     gradientEnabled,
     setGradientEnabled,
     algorithm: algorithmA,
     strength,
     halftoneShape,
     glow,
-    setGlow,
     palette,
     options: ditherOptions,
   } = settings;
@@ -325,22 +322,8 @@ export function App() {
   };
 
   const handleExportPng = () => {
-    if (videoSource && video.canvasRef.current) {
-      const c = video.canvasRef.current;
-      const ctx = c.getContext('2d');
-      if (!ctx || c.width === 0 || c.height === 0) return;
-      const img = ctx.getImageData(0, 0, c.width, c.height);
-      const frame = { width: c.width, height: c.height, data: img.data };
-      const ink =
-        mode === 'risograph' || transparentInk === null ? undefined : paletteRgb[transparentInk];
-      exportBufferToPng(
-        ink ? knockOutColor(frame, ink) : frame,
-        // A glowing frame is already enlarged.
-        glow > 0 && mode !== 'risograph'
-          ? Math.max(1, Math.round(preprocess.pixelScale / GLOW_SCALE))
-          : Math.max(1, preprocess.pixelScale),
-        `dither-${mode === 'risograph' ? 'riso' : algorithmA}-frame.png`,
-      );
+    if (videoSource) {
+      video.exportFrame(isRiso || transparentInk === null ? null : paletteRgb[transparentInk]!);
       return;
     }
     if (!mainPicture) return;
@@ -554,40 +537,7 @@ export function App() {
             Export PNG
           </button>
           {videoSource ? (
-            <>
-              <button
-                type="button"
-                className={`btn ${video.gifProgress !== null ? 'active' : ''}`}
-                title={
-                  video.gifProgress
-                    ? 'Stop and discard this GIF'
-                    : videoSource.kind === 'video-file'
-                      ? 'Save one full loop of the video as an animated GIF'
-                      : `Save the next ${GIF_BURST_FRAMES} frames as an animated GIF`
-                }
-                disabled={video.isSavingGif || video.isRecordingWebM}
-                onClick={video.captureGif}
-              >
-                {video.isSavingGif
-                  ? 'Saving GIF'
-                  : video.gifProgress
-                    ? `GIF ${video.gifProgress.done}/${video.gifProgress.total}`
-                    : 'Capture GIF'}
-              </button>
-              <button
-                type="button"
-                className={`btn ${video.isRecordingWebM ? 'danger' : 'primary'}`}
-                disabled={!video.webmAvailable || video.gifProgress !== null}
-                title={
-                  video.webmAvailable
-                    ? 'Record live dithered canvas to WebM video'
-                    : 'WebM recording is not supported in this browser'
-                }
-                onClick={() => void video.toggleRecording()}
-              >
-                {video.isRecordingWebM ? 'Stop WebM' : 'Record WebM'}
-              </button>
-            </>
+            <VideoExportButtons video={video} />
           ) : (
             <>
               <button
@@ -876,47 +826,20 @@ export function App() {
           />
         </Section>
 
-        <Section title="Gradient Map" status={`${gradientStops.length} stops`}>
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={gradientEnabled}
-              onChange={(e) => {
-                setGradientEnabled(e.target.checked);
-                if (!e.target.checked && motion === 'gradient') setMotion(null);
-              }}
-            />
-            <span>Recolor tones before dithering</span>
-          </label>
-          {gradientEnabled || layers.some((l) => l.kind === 'gradient') ? (
-            <GradientEditor
-              stops={gradientStops}
-              onChange={setGradientStops}
-              inks={mode === 'risograph' ? undefined : paletteHexes}
-              onUseAsPalette={
-                mode === 'risograph'
-                  ? undefined
-                  : (hexes) => palette.switchTo((book) => addPalette(book, 'From gradient', hexes))
-              }
-            />
-          ) : null}
-        </Section>
+        <GradientPanel
+          settings={settings}
+          isNeeded={layers.some((l) => l.kind === 'gradient')}
+          usesInks={mode !== 'risograph'}
+          onTurnOff={() => {
+            if (motion === 'gradient') setMotion(null);
+          }}
+        />
 
         {mode !== 'risograph' ? (
-          <Section title="Glow" status={glow > 0 ? 'On' : 'Off'}>
-            <SliderRow
-              label="Light from Lightest Ink"
-              display={`${Math.round(glow * 100)}%`}
-              value={glow}
-              min={0}
-              max={1}
-              step={0.05}
-              onChange={setGlow}
-            />
-            {isStill && glow > 0 ? (
-              <p className="hint">PNG and GIF exports include the glow. SVG and PSD do not.</p>
-            ) : null}
-          </Section>
+          <GlowPanel
+            settings={settings}
+            hint={isStill ? 'PNG and GIF exports include the glow. SVG and PSD do not.' : undefined}
+          />
         ) : null}
 
         <Section title="Layers" status={layers.length}>
@@ -1033,20 +956,9 @@ export function App() {
 
         <div className="canvas-stage">
           {videoSource ? (
-            <VideoViewport
-              videoElement={videoSource.element}
-              kind={videoSource.kind}
+            <VideoStage
+              video={video}
               zoom={zoom}
-              isPlaying={video.isPlaying}
-              onTogglePlay={video.togglePlay}
-              currentTime={video.time}
-              duration={video.duration}
-              onSeek={video.seek}
-              isLooping={video.isLooping}
-              onToggleLoop={video.toggleLoop}
-              renderFrame={video.renderFrame}
-              canvasRef={video.canvasRef}
-              onMetrics={video.setMetrics}
               label={
                 mode === 'risograph'
                   ? `Risograph (${riso.layers.length} plates)`

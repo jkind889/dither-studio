@@ -11,7 +11,7 @@ import { useSavedBook, type SavedBookConfig } from './useSavedBook';
 
 const CONFIG: SavedBookConfig<Pattern> = {
   itemsKey: 'dither-studio:patterns',
-  selectedKey: 'dither-studio:pattern-in-use',
+  selectedKey: 'pattern-in-use',
   initial: DEFAULT_PATTERN_BOOK,
   select: selectPattern,
   serialize: JSON.stringify,

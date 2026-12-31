@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { adoptItems, type Book, type BookItem } from '../core/book';
+
+/** Which app this is. Saved items are shared between apps, but each remembers its own selection. */
+export const AppIdContext = createContext('dither-studio');
 
 /** How one kind of book is stored. Keep it outside the component, so it never changes. */
 export interface SavedBookConfig<T extends BookItem> {
@@ -19,10 +30,10 @@ export interface SavedBook<T extends BookItem> {
   isSaved: boolean;
 }
 
-function loadBook<T extends BookItem>(config: SavedBookConfig<T>): Book<T> {
+function loadBook<T extends BookItem>(config: SavedBookConfig<T>, selectedKey: string): Book<T> {
   try {
     const custom = config.parse(localStorage.getItem(config.itemsKey));
-    const selected = localStorage.getItem(config.selectedKey) ?? '';
+    const selected = localStorage.getItem(selectedKey) ?? '';
     return config.select({ ...config.initial, custom }, selected);
   } catch {
     return config.initial;
@@ -37,7 +48,8 @@ export function useSavedBook<T extends BookItem>(
   config: SavedBookConfig<T>,
   onAdopt?: () => void,
 ): SavedBook<T> {
-  const [book, setBook] = useState(() => loadBook(config));
+  const selectedKey = `${useContext(AppIdContext)}:${config.selectedKey}`;
+  const [book, setBook] = useState(() => loadBook(config, selectedKey));
   const [isSaved, setIsSaved] = useState(true);
   const { custom, current } = book;
   const onAdoptRef = useRef(onAdopt);
@@ -46,12 +58,12 @@ export function useSavedBook<T extends BookItem>(
   useEffect(() => {
     try {
       localStorage.setItem(config.itemsKey, config.serialize(custom));
-      localStorage.setItem(config.selectedKey, current.id);
+      localStorage.setItem(selectedKey, current.id);
       setIsSaved(true);
     } catch {
       setIsSaved(false);
     }
-  }, [config, custom, current.id]);
+  }, [config, selectedKey, custom, current.id]);
 
   // Without this, a tab opened earlier would overwrite items made in a newer one.
   useEffect(() => {
