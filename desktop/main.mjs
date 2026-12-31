@@ -81,7 +81,8 @@ function createMainWindow() {
 app.whenReady().then(() => {
   protocol.handle('app', async (req) => {
     const reqPath = decodeURIComponent(new URL(req.url).pathname).replace(/^\/+/, '');
-    const relative = reqPath.length > 0 ? reqPath : 'index.html';
+    // Things That Glow is the index page of its own folder.
+    const relative = reqPath === '' || reqPath.endsWith('/') ? `${reqPath}index.html` : reqPath;
     const filePath = path.resolve(WEB_ROOT, relative);
     if (filePath !== WEB_ROOT && !filePath.startsWith(WEB_ROOT + path.sep)) {
       return new Response('Forbidden', { status: 403 });

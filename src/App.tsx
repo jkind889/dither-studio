@@ -33,7 +33,6 @@ import { GlowPanel } from './ui/GlowPanel';
 import { GradientPanel } from './ui/GradientPanel';
 import { LayersPanel } from './ui/LayersPanel';
 import { LooksPanel } from './ui/LooksPanel';
-import { MotionLightPanel } from './ui/MotionLightPanel';
 import { MotionPanel } from './ui/MotionPanel';
 import { PalettePanel } from './ui/PalettePanel';
 import { Section } from './ui/Section';
@@ -47,9 +46,6 @@ import {
   type StillInput,
   type StillRender,
 } from './ui/useStillRender';
-import { useVideoStudio } from './ui/useVideoStudio';
-import { VideoExportButtons } from './ui/VideoExportButtons';
-import { VideoStage } from './ui/VideoStage';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
 
@@ -171,22 +167,6 @@ export function App() {
     [paletteRgb, stencil.paper],
   );
   const isRiso = mode === 'risograph';
-  const leaveCompare = useCallback(() => setMode((m) => (m === 'compare' ? 'single' : m)), []);
-  const video = useVideoStudio({
-    settings,
-    riso: isRiso ? riso : null,
-    stencil,
-    paperFor,
-    onOpen: leaveCompare,
-    onNotice: setMediaNotice,
-  });
-  const {
-    source: videoSource,
-    metrics: videoMetrics,
-    openFile: openVideo,
-    close: closeVideo,
-  } = video;
-
   const sourceBuffer = useMemo(
     () => customSource?.buffer ?? generateSample(sampleId, 640, 480),
     [customSource, sampleId],
@@ -210,11 +190,10 @@ export function App() {
     [gradientEnabled, toned, gradientStops],
   );
 
-  const isStill = videoSource === null;
   const { width: gridWidth, height: gridHeight } = prepared;
   const stencilMask = useMemo(
-    () => (isStill ? buildStencilMask(stencil, gridWidth, gridHeight) : null),
-    [isStill, stencil, gridWidth, gridHeight],
+    () => buildStencilMask(stencil, gridWidth, gridHeight),
+    [stencil, gridWidth, gridHeight],
   );
   const { pixelScale } = preprocess;
   const stillBase = useMemo(
@@ -224,7 +203,7 @@ export function App() {
 
   const ditherInputA = useMemo<StillInput | null>(
     () =>
-      isStill && !isRiso
+      !isRiso
         ? {
             ...stillBase,
             kind: 'dither',
@@ -233,15 +212,15 @@ export function App() {
             stencil: stencilMask && { mask: stencilMask, paper: paperFor(algorithmA) },
           }
         : null,
-    [isStill, isRiso, stillBase, ditherOptions, algorithmA, halftoneShape, stencilMask, paperFor],
+    [isRiso, stillBase, ditherOptions, algorithmA, halftoneShape, stencilMask, paperFor],
   );
   const risoInput = useMemo<StillInput | null>(
-    () => (isStill && isRiso ? { ...stillBase, kind: 'risograph', config: riso } : null),
-    [isStill, isRiso, stillBase, riso],
+    () => (isRiso ? { ...stillBase, kind: 'risograph', config: riso } : null),
+    [isRiso, stillBase, riso],
   );
   const inputB = useMemo<StillInput | null>(
     () =>
-      isStill && mode === 'compare'
+      mode === 'compare'
         ? {
             ...stillBase,
             kind: 'dither',
@@ -250,7 +229,7 @@ export function App() {
             stencil: stencilMask && { mask: stencilMask, paper: paperFor(algorithmB) },
           }
         : null,
-    [isStill, mode, stillBase, ditherOptions, algorithmB, halftoneShape, stencilMask, paperFor],
+    [mode, stillBase, ditherOptions, algorithmB, halftoneShape, stencilMask, paperFor],
   );
 
   /** The single, left (A) or Risograph preview: the one that exports are made from */
@@ -283,7 +262,7 @@ export function App() {
     async (file: File) => {
       setMediaNotice(null);
       if (file.type.startsWith('video/')) {
-        openVideo(file);
+        setMediaNotice(`${file.name} is a video. Videos open in Things That Glow.`);
         return;
       }
       if (file.name.toLowerCase().endsWith('.aco')) {
@@ -291,11 +270,10 @@ export function App() {
         return;
       }
       if (!file.type.startsWith('image/')) return;
-      closeVideo();
       const buffer = await loadImageFile(file);
       setCustomSource({ name: file.name, buffer });
     },
-    [closeVideo, importAco, openVideo],
+    [importAco],
   );
 
   // Support Ctrl+V pasting screenshots directly into the studio
@@ -322,10 +300,6 @@ export function App() {
   };
 
   const handleExportPng = () => {
-    if (videoSource) {
-      video.exportFrame(isRiso || transparentInk === null ? null : paletteRgb[transparentInk]!);
-      return;
-    }
     if (!mainPicture) return;
     // A glowing picture is already enlarged.
     const enlarged = mainPicture.width / (main.shown?.buffer.width ?? mainPicture.width);
@@ -426,9 +400,9 @@ export function App() {
   // Runs after every render, because the export has to see that render's picture and settings.
   useEffect(() => {
     if (!queuedExport) return;
-    if (isStill && !main.isCurrent && !main.error) return;
+    if (!main.isCurrent && !main.error) return;
     setQueuedExport(null);
-    if (isStill && main.isCurrent) runExport(queuedExport);
+    if (main.isCurrent) runExport(queuedExport);
   });
 
   const handleExportLoop = async () => {
@@ -478,12 +452,7 @@ export function App() {
     }
   };
 
-  const activeDurationMs = videoSource
-    ? videoMetrics?.frameTimeMs ?? 0
-    : main.shown?.durationMs ?? 0;
-
-  const activeWidth = videoSource ? videoMetrics?.width ?? 0 : prepared.width;
-  const activeHeight = videoSource ? videoMetrics?.height ?? 0 : prepared.height;
+  const renderMs = main.shown?.durationMs ?? 0;
 
   /** Belongs to the render on screen, so both change together when the image does. */
   const original = main.shown?.input.original ?? sourceBuffer;
@@ -502,7 +471,10 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <span className="brand-title">Halftone / Dither Studio</span>
-          <span className="brand-tag">v0.2 · WebGL2 + Video + PSD + Vector SVG</span>
+          <span className="brand-tag">v0.2 · PSD + Vector SVG</span>
+          <a className="brand-link" href="glow/">
+            Things That Glow
+          </a>
         </div>
 
         <div className="mode-tabs" role="tablist" aria-label="Studio Mode">
@@ -511,12 +483,6 @@ export function App() {
               key={m}
               type="button"
               className={`btn ${mode === m ? 'active' : ''}`}
-              disabled={m === 'compare' && videoSource !== null}
-              title={
-                m === 'compare' && videoSource !== null
-                  ? 'Compare mode is for still images'
-                  : undefined
-              }
               onClick={() => {
                 setQueuedExport(null);
                 setMode(m);
@@ -536,40 +502,34 @@ export function App() {
           >
             Export PNG
           </button>
-          {videoSource ? (
-            <VideoExportButtons video={video} />
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn"
-                title={
-                  mode === 'risograph'
-                    ? 'Export multi-layer Adobe Photoshop .PSD (Paper + Multiply ink plates)'
-                    : 'Export layered Adobe Photoshop .PSD with per-ink layers'
-                }
-                disabled={queuedExport !== null}
-                onClick={() => requestExport('psd')}
-              >
-                Export PSD
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={queuedExport !== null}
-                onClick={() => requestExport('svg')}
-                title={
-                  mode === 'risograph'
-                    ? 'Export combined multiply-blended Risograph SVG'
-                    : algorithmA === 'voronoi-stipple'
-                      ? 'Export crisp plotter-ready vector <circle> stipple SVG'
-                      : 'Export run-length merged crisp vector SVG'
-                }
-              >
-                Export SVG
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            className="btn"
+            title={
+              mode === 'risograph'
+                ? 'Export multi-layer Adobe Photoshop .PSD (Paper + Multiply ink plates)'
+                : 'Export layered Adobe Photoshop .PSD with per-ink layers'
+            }
+            disabled={queuedExport !== null}
+            onClick={() => requestExport('psd')}
+          >
+            Export PSD
+          </button>
+          <button
+            type="button"
+            className="btn primary"
+            disabled={queuedExport !== null}
+            onClick={() => requestExport('svg')}
+            title={
+              mode === 'risograph'
+                ? 'Export combined multiply-blended Risograph SVG'
+                : algorithmA === 'voronoi-stipple'
+                  ? 'Export crisp plotter-ready vector <circle> stipple SVG'
+                  : 'Export run-length merged crisp vector SVG'
+            }
+          >
+            Export SVG
+          </button>
         </div>
       </header>
 
@@ -578,11 +538,7 @@ export function App() {
           <div className="section-header">
             <span>Source Media</span>
             <span>
-              {videoSource
-                ? videoSource.name
-                : customSource
-                  ? customSource.name
-                  : sampleId}
+              {customSource ? customSource.name : sampleId}
             </span>
           </div>
           <div className="sample-grid">
@@ -590,9 +546,8 @@ export function App() {
               <button
                 key={s.id}
                 type="button"
-                className={`btn ${!videoSource && !customSource && sampleId === s.id ? 'active' : ''}`}
+                className={`btn ${!customSource && sampleId === s.id ? 'active' : ''}`}
                 onClick={() => {
-                  closeVideo();
                   setCustomSource(null);
                   setSampleId(s.id);
                 }}
@@ -608,20 +563,7 @@ export function App() {
               style={{ flex: 1 }}
               onClick={() => fileInputRef.current?.click()}
             >
-              Load Image / Video
-            </button>
-            <button
-              type="button"
-              className={`btn ${videoSource?.kind === 'webcam' ? 'danger' : ''}`}
-              disabled={!video.webcamAvailable}
-              title={
-                video.webcamAvailable
-                  ? 'Toggle live webcam dithering'
-                  : 'Webcam is unavailable in this browser'
-              }
-              onClick={() => void video.toggleWebcam()}
-            >
-              {videoSource?.kind === 'webcam' ? 'Stop Cam' : 'Webcam'}
+              Load Image
             </button>
           </div>
           {mediaNotice ? <p className="hint" style={{ color: 'var(--accent)' }}>{mediaNotice}</p> : null}
@@ -636,7 +578,7 @@ export function App() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="image/*,video/*,.aco"
+            accept="image/*,.aco"
             hidden
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -653,12 +595,12 @@ export function App() {
             <EnginePanel
               settings={settings}
               second={
-                mode === 'compare' && !videoSource
+                mode === 'compare'
                   ? { algorithm: algorithmB, onChange: setAlgorithmB }
                   : null
               }
             >
-              {algorithmA === 'voronoi-stipple' && !videoSource ? (
+              {algorithmA === 'voronoi-stipple' ? (
                 <button
                   type="button"
                   className="btn"
@@ -673,7 +615,7 @@ export function App() {
 
             <PalettePanel
               palette={palette}
-              picture={videoSource ? null : prepared}
+              picture={prepared}
               onImport={(file) => void handleFile(file)}
             >
               <div className="control-row">
@@ -708,9 +650,7 @@ export function App() {
                   ))}
                 </div>
                 <p className="hint">
-                  {videoSource
-                    ? 'Applies to exported PNG frames.'
-                    : 'Applies to the preview and PNG exports.'}
+                  Applies to the preview and PNG exports.
                 </p>
               </div>
             </PalettePanel>
@@ -798,16 +738,14 @@ export function App() {
               </div>
             ))}
 
-            {!videoSource ? (
-              <button
-                type="button"
-                className="btn"
-                title="Download individual per-ink halftone SVG plates with print marks"
-                onClick={handleExportRisoPlates}
-              >
-                Export Plates
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="btn"
+              title="Download individual per-ink halftone SVG plates with print marks"
+              onClick={handleExportRisoPlates}
+            >
+              Export Plates
+            </button>
           </Section>
         )}
 
@@ -838,33 +776,23 @@ export function App() {
         {mode !== 'risograph' ? (
           <GlowPanel
             settings={settings}
-            hint={isStill ? 'PNG and GIF exports include the glow. SVG and PSD do not.' : undefined}
+            hint="PNG and GIF exports include the glow. SVG and PSD do not."
           />
         ) : null}
 
         <Section title="Layers" status={layers.length}>
-          {videoSource ? (
-            <p className="hint">Layers work on still images. Your stack is kept for later.</p>
-          ) : (
-            <>
-              <LayersPanel
-                layers={layers}
-                onChange={setLayers}
-                outputName={mode === 'risograph' ? 'Risograph' : 'Dither'}
-              />
-              <p className="hint">
-                PNG exports include layers. SVG and PSD contain only the{' '}
-                {mode === 'risograph' ? 'risograph' : 'dither'}.
-              </p>
-            </>
-          )}
+          <LayersPanel
+            layers={layers}
+            onChange={setLayers}
+            outputName={mode === 'risograph' ? 'Risograph' : 'Dither'}
+          />
+          <p className="hint">
+            PNG exports include layers. SVG and PSD contain only the{' '}
+            {mode === 'risograph' ? 'risograph' : 'dither'}.
+          </p>
         </Section>
 
-        {videoSource ? (
-          <MotionLightPanel settings={video.motionLight} onChange={video.setMotionLight} />
-        ) : null}
-
-        {mode === 'single' && isStill ? (
+        {mode === 'single' ? (
           <Section title="Motion" status={loopInput ? 'Loop' : 'Off'}>
             <MotionPanel
               motion={motion}
@@ -883,7 +811,7 @@ export function App() {
           </Section>
         ) : null}
 
-        <AdjustPanel settings={settings} width={activeWidth} height={activeHeight} />
+        <AdjustPanel settings={settings} width={prepared.width} height={prepared.height} />
       </aside>
 
       <main
@@ -902,10 +830,7 @@ export function App() {
       >
         <div className="viewport-toolbar">
           <span>
-            {activeWidth}×{activeHeight} px · {activeDurationMs.toFixed(1)} ms
-            {videoSource && videoMetrics
-              ? ` · ${videoMetrics.backend.toUpperCase()} · ${Math.round(videoMetrics.fps)} FPS`
-              : ''}
+            {prepared.width}×{prepared.height} px · {renderMs.toFixed(1)} ms
             <span
               className={`render-status ${main.isCurrent && second.isCurrent ? '' : 'is-busy'}`}
             >
@@ -914,7 +839,7 @@ export function App() {
             </span>
           </span>
 
-          {!videoSource && mode !== 'compare' ? (
+          {mode !== 'compare' ? (
             <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span>Before/After Wipe</span>
               <input
@@ -929,18 +854,16 @@ export function App() {
           ) : null}
 
           <div style={{ display: 'flex', gap: 4 }}>
-            {!videoSource ? (
-              <button
-                type="button"
-                className={`btn ${showOriginal ? 'active' : ''}`}
-                aria-pressed={showOriginal}
-                title="Show the untouched source next to the preview"
-                style={{ marginRight: 8 }}
-                onClick={() => setShowOriginal(!showOriginal)}
-              >
-                Original
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className={`btn ${showOriginal ? 'active' : ''}`}
+              aria-pressed={showOriginal}
+              title="Show the untouched source next to the preview"
+              style={{ marginRight: 8 }}
+              onClick={() => setShowOriginal(!showOriginal)}
+            >
+              Original
+            </button>
             {(['fit', 1, 2, 3] as const).map((z) => (
               <button
                 key={String(z)}
@@ -955,63 +878,49 @@ export function App() {
         </div>
 
         <div className="canvas-stage">
-          {videoSource ? (
-            <VideoStage
-              video={video}
-              zoom={zoom}
-              label={
-                mode === 'risograph'
-                  ? `Risograph (${riso.layers.length} plates)`
-                  : getAlgorithmMeta(algorithmA).name
-              }
-            />
-          ) : null}
+          <div className="preview-row">
+            {showOriginal ? (
+              <PixelCanvas
+                buffer={original}
+                frame={frame}
+                label={`Original · ${original.width}×${original.height}`}
+                smooth
+              />
+            ) : null}
 
-          {!videoSource ? (
-            <div className="preview-row">
-              {showOriginal ? (
-                <PixelCanvas
-                  buffer={original}
-                  frame={frame}
-                  label={`Original · ${original.width}×${original.height}`}
-                  smooth
-                />
-              ) : null}
+            {loopRender.loop && wipePercent === 0 ? (
+              <LoopCanvas
+                frames={loopRender.loop.frames}
+                seconds={loopSeconds}
+                frame={frame}
+                label={`${getAlgorithmMeta(algorithmA).name} · Loop`}
+              />
+            ) : mode !== 'compare' && main.shown && mainPicture ? (
+              <WipeCanvas
+                original={main.shown.input.toned}
+                processed={mainPicture}
+                wipePercent={wipePercent}
+                frame={frame}
+                label={describeRender(main.shown)}
+              />
+            ) : (
+              <PixelCanvas
+                buffer={mainPicture}
+                frame={frame}
+                label={`${mode === 'compare' ? 'A · ' : ''}${
+                  main.shown ? describeRender(main.shown) : 'Rendering'
+                }`}
+              />
+            )}
 
-              {loopRender.loop && wipePercent === 0 ? (
-                <LoopCanvas
-                  frames={loopRender.loop.frames}
-                  seconds={loopSeconds}
-                  frame={frame}
-                  label={`${getAlgorithmMeta(algorithmA).name} · Loop`}
-                />
-              ) : mode !== 'compare' && main.shown && mainPicture ? (
-                <WipeCanvas
-                  original={main.shown.input.toned}
-                  processed={mainPicture}
-                  wipePercent={wipePercent}
-                  frame={frame}
-                  label={describeRender(main.shown)}
-                />
-              ) : (
-                <PixelCanvas
-                  buffer={mainPicture}
-                  frame={frame}
-                  label={`${mode === 'compare' ? 'A · ' : ''}${
-                    main.shown ? describeRender(main.shown) : 'Rendering'
-                  }`}
-                />
-              )}
-
-              {mode === 'compare' ? (
-                <PixelCanvas
-                  buffer={secondPicture}
-                  frame={frame}
-                  label={`B · ${second.shown ? describeRender(second.shown) : 'Rendering'}`}
-                />
-              ) : null}
-            </div>
-          ) : null}
+            {mode === 'compare' ? (
+              <PixelCanvas
+                buffer={secondPicture}
+                frame={frame}
+                label={`B · ${second.shown ? describeRender(second.shown) : 'Rendering'}`}
+              />
+            ) : null}
+          </div>
         </div>
       </main>
     </div>

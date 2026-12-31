@@ -1,6 +1,6 @@
 import type { MotionLightSettings } from '../core/media/motionLight';
-import { Section } from './Section';
-import { SliderRow } from './SliderRow';
+import { Section } from '../ui/Section';
+import { SliderRow } from '../ui/SliderRow';
 
 interface MotionLightPanelProps {
   settings: MotionLightSettings;

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { VideoViewport, type VideoViewportProps } from '../src/ui/VideoViewport';
+import { VideoViewport, type VideoViewportProps } from '../src/glow/VideoViewport';
 
 const video = { videoWidth: 640, videoHeight: 480 } as HTMLVideoElement;
 

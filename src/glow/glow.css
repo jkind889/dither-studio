@@ -34,3 +34,7 @@
 .glow-empty a {
   color: var(--text);
 }
+
+.viewport-area.dragging::after {
+  content: 'DROP VIDEO TO LOAD';
+}

@@ -75,6 +75,19 @@ body,
   color: var(--muted);
 }
 
+.brand-link {
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.brand-link:hover {
+  color: var(--text);
+}
+
 .mode-tabs,
 .topbar-actions {
   display: flex;
@@ -763,7 +776,7 @@ select:disabled {
 }
 
 .viewport-area.dragging::after {
-  content: 'DROP IMAGE, VIDEO OR .ACO TO LOAD';
+  content: 'DROP IMAGE OR .ACO TO LOAD';
   position: absolute;
   inset: 16px;
   display: grid;

@@ -1,4 +1,3 @@
-import { hexToRgb } from '../core/color';
 import {
   enlargeMask,
   invertMask,
@@ -107,19 +106,4 @@ export function buildStencilMask(
       ? wordMask(width, height, words, font)
       : latticeMask(width, height, lattice);
   return mask && invert ? invertMask(mask) : mask;
-}
-
-/** Paper with the stencil cut out of it, to lay over video frames */
-export function paperCutout(mask: StencilMask, paperHex: string): HTMLCanvasElement {
-  const { width, height, data } = mask;
-  const { r, g, b } = hexToRgb(paperHex);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const pixels = new Uint8ClampedArray(width * height * 4);
-  for (let i = 0; i < data.length; i++) {
-    if (data[i] === 0) pixels.set([r, g, b, 255], i * 4);
-  }
-  canvas.getContext('2d')?.putImageData(new ImageData(pixels, width, height), 0, 0);
-  return canvas;
 }

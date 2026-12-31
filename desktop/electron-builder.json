@@ -28,7 +28,7 @@
     "category": "public.app-category.graphics-design",
     "hardenedRuntime": true,
     "extendInfo": {
-      "NSCameraUsageDescription": "Dither Studio uses the camera for live webcam dithering."
+      "NSCameraUsageDescription": "Things That Glow uses the camera for live webcam dithering."
     }
   }
 }

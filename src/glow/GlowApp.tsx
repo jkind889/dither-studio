@@ -6,17 +6,13 @@ import { EnginePanel } from '../ui/EnginePanel';
 import { GlowPanel } from '../ui/GlowPanel';
 import { GradientPanel } from '../ui/GradientPanel';
 import { LooksPanel } from '../ui/LooksPanel';
-import { MotionLightPanel } from '../ui/MotionLightPanel';
+import { MotionLightPanel } from './MotionLightPanel';
 import { PalettePanel } from '../ui/PalettePanel';
 import { Section } from '../ui/Section';
 import { useDitherSettings } from '../ui/useDitherSettings';
-import { useVideoStudio } from '../ui/useVideoStudio';
-import { VideoExportButtons } from '../ui/VideoExportButtons';
-import { VideoStage } from '../ui/VideoStage';
-
-/** Without a stencil, no ink is paper. */
-const noPaper = () => 0;
-const noop = () => {};
+import { useVideoStudio } from './useVideoStudio';
+import { VideoExportButtons } from './VideoExportButtons';
+import { VideoStage } from './VideoStage';
 
 /** Video and webcam, made of light. Pictures and words belong in Dither Studio. */
 export function GlowApp() {
@@ -29,12 +25,7 @@ export function GlowApp() {
   const { algorithm, palette, blocks, setBlocks, blocksEnabled, setBlocksEnabled } = settings;
   const video = useVideoStudio({
     settings,
-    riso: null,
-    stencil: null,
-    paperFor: noPaper,
-    onOpen: noop,
     onNotice: setNotice,
-    filePrefix: 'glow',
   });
   const { source, metrics, openFile } = video;
   const isWebcam = source?.kind === 'webcam';
@@ -56,7 +47,7 @@ export function GlowApp() {
         </div>
         {source ? (
           <div className="topbar-actions">
-            <button type="button" className="btn" onClick={() => video.exportFrame(null)}>
+            <button type="button" className="btn" onClick={() => video.exportFrame()}>
               Export PNG
             </button>
             <VideoExportButtons video={video} />

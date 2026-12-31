@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { runDitherWithShape } from '../core/algorithms/shapedDither';
 import { applyColorBlocks } from '../core/blocks';
-import { rgbToHex } from '../core/color';
 import { applyEnhancements } from '../core/enhance';
 import { exportBufferToPng, triggerDownload } from '../core/exporters';
 import { GLOW_GIF_COLORS, GLOW_SCALE, lightestInk } from '../core/glow';
@@ -25,14 +24,11 @@ import {
   type VideoFrameRenderer,
 } from '../core/media/videoController';
 import { preprocessBuffer } from '../core/preprocess';
-import { runRisographSeparation } from '../core/risograph';
-import { knockOutColor } from '../core/transparency';
-import type { AlgorithmId, PixelBuffer, RGB, RisoConfig } from '../core/types';
+import type { PixelBuffer } from '../core/types';
 import { CanvasVideoRecorder, isWebMRecordingSupported } from '../core/videoExport';
 import { encodeLoopGifAsync, type LoopGifRequest } from '../core/worker/loopGif';
-import { drawGlow } from './drawGlow';
-import { buildStencilMask, paperCutout, type StencilSettings } from './stencilMask';
-import type { DitherSettings } from './useDitherSettings';
+import { drawGlow } from '../ui/drawGlow';
+import type { DitherSettings } from '../ui/useDitherSettings';
 
 interface ActiveVideoSource {
   kind: MediaSourceKind;
@@ -65,29 +61,16 @@ function resumeAfterGif(video: HTMLVideoElement, { loop }: GifCapture) {
 
 interface VideoStudioOptions {
   settings: DitherSettings;
-  /** Prints risograph plates instead of dithering */
-  riso: RisoConfig | null;
-  stencil: StencilSettings | null;
-  /** Index of the ink that is paper around a stencil. Wrap it in `useCallback`. */
-  paperFor: (algorithm: AlgorithmId) => number;
-  /** Runs when a video or webcam opens. Keep it the same between renders, like `onNotice`. */
-  onOpen: () => void;
+  /** Keep it the same between renders. */
   onNotice: (message: string | null) => void;
-  /** Start of every exported file's name */
-  filePrefix?: string;
 }
 
 /** A playing video or webcam: opening it, drawing its frames dithered, and saving them */
 export function useVideoStudio({
   settings,
-  riso,
-  stencil,
-  paperFor,
-  onOpen,
   onNotice,
-  filePrefix = 'dither',
 }: VideoStudioOptions) {
-  const fileName = `${filePrefix}-${riso ? 'riso' : settings.algorithm}`;
+  const fileName = `glow-${settings.algorithm}`;
   const {
     preprocess,
     sharpenAmount,
@@ -120,14 +103,6 @@ export function useVideoStudio({
   const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
   /** The dithered frame before its glow is added */
   const unlitCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  /** The stencil as last laid over a video frame, kept while its settings and size stay the same */
-  const cutoutRef = useRef<{
-    stencil: StencilSettings;
-    paperHex: string;
-    width: number;
-    height: number;
-    canvas: HTMLCanvasElement | null;
-  } | null>(null);
   const recorderRef = useRef<CanvasVideoRecorder | null>(null);
   const webcamRequestIdRef = useRef(0);
   const gifCaptureRef = useRef<GifCapture | null>(null);
@@ -220,7 +195,6 @@ export function useVideoStudio({
       video.muted = true;
       video.playsInline = true;
       video.crossOrigin = 'anonymous';
-      onOpen();
       setSource({
         kind: 'video-file',
         name: file.name,
@@ -229,7 +203,7 @@ export function useVideoStudio({
       });
       void video.play().catch(() => setIsPlaying(false));
     },
-    [isLooping, close, onNotice, onOpen],
+    [isLooping, close, onNotice],
   );
 
   const toggleWebcam = useCallback(async () => {
@@ -251,7 +225,6 @@ export function useVideoStudio({
       video.srcObject = stream;
       video.muted = true;
       video.playsInline = true;
-      onOpen();
       setSource({
         kind: 'webcam',
         name: 'Live Webcam',
@@ -264,7 +237,7 @@ export function useVideoStudio({
         err instanceof Error ? err.message : 'Unable to access webcam',
       );
     }
-  }, [close, source, onNotice, onOpen]);
+  }, [close, source, onNotice]);
 
   const saveGif = useCallback(async (request: LoopGifRequest, name: string) => {
     setIsSavingGif(true);
@@ -280,7 +253,7 @@ export function useVideoStudio({
 
   const renderFrame = useCallback<VideoFrameRenderer>(
     (video, shownCanvas) => {
-      const isGlowing = glow > 0 && !riso;
+      const isGlowing = glow > 0;
       const displayCanvas = isGlowing
         ? (unlitCanvasRef.current ??= document.createElement('canvas'))
         : shownCanvas;
@@ -305,9 +278,8 @@ export function useVideoStudio({
         sCurve === 0 &&
         !gradientEnabled &&
         !blocksEnabled &&
-        (riso !== null ||
-          (supportsGpuAlgorithm(algorithm) &&
-            (algorithm !== 'halftone' || halftoneShape === 'circle')));
+        supportsGpuAlgorithm(algorithm) &&
+        (algorithm !== 'halftone' || halftoneShape === 'circle');
 
       let backend: 'webgl2' | 'cpu' = 'cpu';
 
@@ -319,9 +291,13 @@ export function useVideoStudio({
             gpuPipelineRef.current = new WebGLDitherPipeline(offscreen);
           }
           const gpu = gpuPipelineRef.current;
-          const ok = riso
-            ? gpu.renderRisograph(video, width, height, riso, preprocess)
-            : gpu.renderDither(video, width, height, { ...options, algorithm }, preprocess);
+          const ok = gpu.renderDither(
+            video,
+            width,
+            height,
+            { ...options, algorithm },
+            preprocess,
+          );
           if (ok && gpuCanvasRef.current) {
             ctx.save();
             ctx.imageSmoothingEnabled = false;
@@ -393,9 +369,11 @@ export function useVideoStudio({
             : applyEnhancements(prep, { sharpenAmount, sharpenRadius, sCurve });
         const blocky = blocksEnabled ? applyColorBlocks(enhanced, blocks) : enhanced;
         const mapped = gradientEnabled ? applyGradientMap(blocky, gradientStops) : blocky;
-        const outBuf = riso
-          ? runRisographSeparation(mapped, riso).buffer
-          : runDitherWithShape(mapped, { ...options, algorithm }, halftoneShape).buffer;
+        const outBuf = runDitherWithShape(
+          mapped,
+          { ...options, algorithm },
+          halftoneShape,
+        ).buffer;
         if (mirror) {
           scratch.width = width;
           scratch.height = height;
@@ -418,24 +396,6 @@ export function useVideoStudio({
             0,
           );
         }
-      }
-
-      if (stencil?.shape && !riso) {
-        const paperHex = rgbToHex(options.palette[paperFor(algorithm)]!);
-        let cutout = cutoutRef.current;
-        if (
-          cutout?.stencil !== stencil ||
-          cutout.paperHex !== paperHex ||
-          cutout.width !== width ||
-          cutout.height !== height
-        ) {
-          const mask = buildStencilMask(stencil, width, height);
-          const canvas = mask && paperCutout(mask, paperHex);
-          cutout = { stencil, paperHex, width, height, canvas };
-          cutoutRef.current = cutout;
-        }
-        // Laid over a mirrored webcam unmirrored, so words stay readable.
-        if (cutout.canvas) ctx.drawImage(cutout.canvas, 0, 0);
       }
 
       if (isGlowing) {
@@ -503,14 +463,11 @@ export function useVideoStudio({
       halftoneShape,
       motionLight,
       options,
-      paperFor,
       preprocess,
-      riso,
       sCurve,
       saveGif,
       sharpenAmount,
       sharpenRadius,
-      stencil,
       source?.kind,
       webglAvailable,
     ],
@@ -573,17 +530,17 @@ export function useVideoStudio({
     }
   };
 
-  /** Saves the frame on screen as a PNG, with one ink left out if given */
-  const exportFrame = (transparent: RGB | null) => {
+  /** Saves the frame on screen as a PNG */
+  const exportFrame = () => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || canvas.width === 0 || canvas.height === 0) return;
     const { width, height } = canvas;
     const frame = { width, height, data: ctx.getImageData(0, 0, width, height).data };
     exportBufferToPng(
-      transparent ? knockOutColor(frame, transparent) : frame,
+      frame,
       // A glowing frame is already enlarged.
-      glow > 0 && !riso
+      glow > 0
         ? Math.max(1, Math.round(preprocess.pixelScale / GLOW_SCALE))
         : Math.max(1, preprocess.pixelScale),
       `${fileName}-frame.png`,

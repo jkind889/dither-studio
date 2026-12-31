@@ -9,8 +9,8 @@ import type { PaletteEditor } from './usePaletteEditor';
 
 interface PalettePanelProps {
   palette: PaletteEditor;
-  /** What colors are extracted from. Null turns the button off, leaving it out removes it. */
-  picture?: PixelBuffer | null;
+  /** What colors are extracted from. Leave it out to hide the button. */
+  picture?: PixelBuffer;
   /** Receives an .ACO file */
   onImport: (file: File) => void;
   /** Extra settings about single inks */
@@ -142,23 +142,19 @@ export function PalettePanel({ palette, picture, onImport, children }: PalettePa
 
       {children}
 
-      {picture !== undefined ? (
+      {picture ? (
         <div className="btn-row">
           <button
             type="button"
             className="btn"
-            disabled={!picture}
             title="Extract perceptual OKLab k-means++ palette from the current image"
-            onClick={() => {
-              if (picture) palette.extractFrom(picture);
-            }}
+            onClick={() => palette.extractFrom(picture)}
           >
             Auto Extract (OKLab)
           </button>
           <select
             className="extract-count"
             value={palette.extractCount}
-            disabled={!picture}
             aria-label="Number of colors to extract"
             title="Number of colors to extract"
             onChange={(e) => palette.setExtractCount(Number(e.target.value))}
