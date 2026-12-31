@@ -1,0 +1,610 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { runDitherWithShape } from '../core/algorithms/shapedDither';
+import { applyColorBlocks } from '../core/blocks';
+import { rgbToHex } from '../core/color';
+import { applyEnhancements } from '../core/enhance';
+import { triggerDownload } from '../core/exporters';
+import { GLOW_GIF_COLORS, lightestInk } from '../core/glow';
+import { isWebGL2Supported, supportsGpuAlgorithm, WebGLDitherPipeline } from '../core/gpu';
+import { applyGradientMap } from '../core/gradientMap';
+import { GIF_FRAME_MS, gifFrameSize, planGifLoop, type GifLoopPlan } from '../core/media/gifCapture';
+import {
+  DEFAULT_MOTION_LIGHT,
+  leadIn,
+  MotionLight,
+  type MotionLightSettings,
+} from '../core/media/motionLight';
+import {
+  computeVideoTargetDimensions,
+  isWebcamSupported,
+  requestWebcamStream,
+  sampleVideoFrameToBuffer,
+  stopMediaStream,
+  type MediaSourceKind,
+  type VideoFrameMetrics,
+  type VideoFrameRenderer,
+} from '../core/media/videoController';
+import { preprocessBuffer } from '../core/preprocess';
+import { runRisographSeparation } from '../core/risograph';
+import type { AlgorithmId, PixelBuffer, RisoConfig } from '../core/types';
+import { CanvasVideoRecorder, isWebMRecordingSupported } from '../core/videoExport';
+import { encodeLoopGifAsync, type LoopGifRequest } from '../core/worker/loopGif';
+import { drawGlow } from './drawGlow';
+import { buildStencilMask, paperCutout, type StencilSettings } from './stencilMask';
+import type { DitherSettings } from './useDitherSettings';
+
+interface ActiveVideoSource {
+  kind: MediaSourceKind;
+  name: string;
+  element: HTMLVideoElement;
+  objectUrl?: string;
+  stream?: MediaStream;
+}
+
+/** Length of a GIF from a source that never ends, such as a webcam */
+export const GIF_BURST_FRAMES = 24;
+
+/** One GIF being captured */
+interface GifCapture {
+  frames: PixelBuffer[];
+  lastCaptureMs: number;
+  /** Steps through one full turn of a video. Null takes a burst from a live source instead. */
+  loop: (GifLoopPlan & { resumeAt: number; wasPlaying: boolean }) | null;
+}
+
+/** Screen refreshes to wait after a jump during playback, instead of flashing an unlit frame */
+const MAX_UNLIT_REFRESHES = 6;
+
+/** Puts a video back to where it was before a GIF was captured from it. */
+function resumeAfterGif(video: HTMLVideoElement, { loop }: GifCapture) {
+  if (!loop) return;
+  video.currentTime = loop.resumeAt;
+  if (loop.wasPlaying) void video.play().catch(() => {});
+}
+
+interface VideoStudioOptions {
+  settings: DitherSettings;
+  /** Prints risograph plates instead of dithering */
+  riso: RisoConfig | null;
+  stencil: StencilSettings | null;
+  /** Index of the ink that is paper around a stencil. Wrap it in `useCallback`. */
+  paperFor: (algorithm: AlgorithmId) => number;
+  /** Runs when a video or webcam opens. Keep it the same between renders, like `onNotice`. */
+  onOpen: () => void;
+  onNotice: (message: string | null) => void;
+}
+
+/** A playing video or webcam: opening it, drawing its frames dithered, and saving them */
+export function useVideoStudio({
+  settings,
+  riso,
+  stencil,
+  paperFor,
+  onOpen,
+  onNotice,
+}: VideoStudioOptions) {
+  const {
+    preprocess,
+    sharpenAmount,
+    sharpenRadius,
+    sCurve,
+    blocksEnabled,
+    blocks,
+    gradientStops,
+    gradientEnabled,
+    algorithm,
+    halftoneShape,
+    glow,
+    options,
+  } = settings;
+  /** Lights up what moves in a video */
+  const [motionLight, setMotionLight] = useState<MotionLightSettings>(DEFAULT_MOTION_LIGHT);
+  const [source, setSource] = useState<ActiveVideoSource | null>(null);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [isLooping, setIsLooping] = useState(true);
+  const [time, setTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [metrics, setMetrics] = useState<VideoFrameMetrics | null>(null);
+  const [isRecordingWebM, setIsRecordingWebM] = useState(false);
+  const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
+  const [isSavingGif, setIsSavingGif] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const gpuPipelineRef = useRef<WebGLDitherPipeline | null>(null);
+  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The dithered frame before its glow is added */
+  const unlitCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  /** The stencil as last laid over a video frame, kept while its settings and size stay the same */
+  const cutoutRef = useRef<{
+    stencil: StencilSettings;
+    paperHex: string;
+    width: number;
+    height: number;
+    canvas: HTMLCanvasElement | null;
+  } | null>(null);
+  const recorderRef = useRef<CanvasVideoRecorder | null>(null);
+  const webcamRequestIdRef = useRef(0);
+  const gifCaptureRef = useRef<GifCapture | null>(null);
+  const gifCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const motionLightRef = useRef(new MotionLight());
+  const unlitRefreshesRef = useRef(0);
+  /**
+   * A paused video that jumped is being stepped up to its new position, to see what moves there.
+   * `expected` is where it was last sent, `rest` where it goes next.
+   */
+  const leadInRef = useRef<{
+    target: number;
+    expected: number;
+    rest: number[];
+    hasBegun: boolean;
+  } | null>(null);
+
+  const webcamAvailable = useMemo(() => isWebcamSupported(), []);
+  const webmAvailable = useMemo(() => isWebMRecordingSupported(), []);
+  const webglAvailable = useMemo(() => isWebGL2Supported(), []);
+
+  // Cleanup GPU pipeline & recorder on unmount
+  useEffect(() => {
+    return () => {
+      gpuPipelineRef.current?.dispose();
+      gpuPipelineRef.current = null;
+      recorderRef.current?.cancel();
+      recorderRef.current = null;
+    };
+  }, []);
+
+  // Cleanup active video URL / webcam stream whenever source changes or unmounts
+  useEffect(() => {
+    if (!source) return;
+    const { element, objectUrl, stream } = source;
+
+    const onTimeUpdate = () => {
+      // The timeline should not twitch while the video is stepped behind the scenes.
+      if (!leadInRef.current) setTime(element.currentTime);
+    };
+    const onDurationChange = () => setDuration(element.duration);
+    const onPlay = () => setIsPlaying(true);
+    const onPause = () => setIsPlaying(false);
+
+    element.addEventListener('timeupdate', onTimeUpdate);
+    element.addEventListener('durationchange', onDurationChange);
+    element.addEventListener('loadedmetadata', onDurationChange);
+    element.addEventListener('play', onPlay);
+    element.addEventListener('pause', onPause);
+
+    return () => {
+      element.removeEventListener('timeupdate', onTimeUpdate);
+      element.removeEventListener('durationchange', onDurationChange);
+      element.removeEventListener('loadedmetadata', onDurationChange);
+      element.removeEventListener('play', onPlay);
+      element.removeEventListener('pause', onPause);
+      element.pause();
+      element.srcObject = null;
+      element.removeAttribute('src');
+      element.load();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (stream) stopMediaStream(stream);
+    };
+  }, [source]);
+
+  const close = useCallback(() => {
+    webcamRequestIdRef.current++;
+    if (recorderRef.current?.isRecording) {
+      recorderRef.current.cancel();
+      setIsRecordingWebM(false);
+    }
+    gifCaptureRef.current = null;
+    motionLightRef.current.reset();
+    leadInRef.current = null;
+    setGifProgress(null);
+    setSource(null);
+    setMetrics(null);
+    setTime(0);
+    setDuration(0);
+  }, []);
+
+  const openFile = useCallback(
+    (file: File) => {
+      close();
+      onNotice(null);
+      const objectUrl = URL.createObjectURL(file);
+      const video = document.createElement('video');
+      video.src = objectUrl;
+      video.loop = isLooping;
+      video.muted = true;
+      video.playsInline = true;
+      video.crossOrigin = 'anonymous';
+      onOpen();
+      setSource({
+        kind: 'video-file',
+        name: file.name,
+        element: video,
+        objectUrl,
+      });
+      void video.play().catch(() => setIsPlaying(false));
+    },
+    [isLooping, close, onNotice, onOpen],
+  );
+
+  const toggleWebcam = useCallback(async () => {
+    if (source?.kind === 'webcam') {
+      close();
+      onNotice(null);
+      return;
+    }
+    close();
+    onNotice(null);
+    const reqId = ++webcamRequestIdRef.current;
+    try {
+      const stream = await requestWebcamStream();
+      if (webcamRequestIdRef.current !== reqId) {
+        stopMediaStream(stream);
+        return;
+      }
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      onOpen();
+      setSource({
+        kind: 'webcam',
+        name: 'Live Webcam',
+        element: video,
+        stream,
+      });
+      await video.play();
+    } catch (err) {
+      onNotice(
+        err instanceof Error ? err.message : 'Unable to access webcam',
+      );
+    }
+  }, [close, source, onNotice, onOpen]);
+
+  const saveGif = useCallback(async (request: LoopGifRequest, name: string) => {
+    setIsSavingGif(true);
+    try {
+      const bytes = await encodeLoopGifAsync(request);
+      triggerDownload(new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }), name);
+    } catch (err) {
+      onNotice(err instanceof Error ? err.message : 'GIF export failed');
+    } finally {
+      setIsSavingGif(false);
+    }
+  }, [onNotice]);
+
+  const renderFrame = useCallback<VideoFrameRenderer>(
+    (video, shownCanvas) => {
+      const isGlowing = glow > 0 && !riso;
+      const displayCanvas = isGlowing
+        ? (unlitCanvasRef.current ??= document.createElement('canvas'))
+        : shownCanvas;
+      const dims = computeVideoTargetDimensions(
+        video.videoWidth,
+        video.videoHeight,
+        720,
+        preprocess.pixelScale,
+      );
+      const { width, height } = dims;
+      if (displayCanvas.width !== width) displayCanvas.width = width;
+      if (displayCanvas.height !== height) displayCanvas.height = height;
+      const ctx = displayCanvas.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return null;
+
+      const mirror = source?.kind === 'webcam';
+      const isMotionLit = motionLight.amount > 0;
+      const canUseGpu =
+        webglAvailable &&
+        !isMotionLit &&
+        sharpenAmount === 0 &&
+        sCurve === 0 &&
+        !gradientEnabled &&
+        !blocksEnabled &&
+        (riso !== null ||
+          (supportsGpuAlgorithm(algorithm) &&
+            (algorithm !== 'halftone' || halftoneShape === 'circle')));
+
+      let backend: 'webgl2' | 'cpu' = 'cpu';
+
+      if (canUseGpu) {
+        try {
+          if (!gpuPipelineRef.current) {
+            const offscreen = gpuCanvasRef.current ?? document.createElement('canvas');
+            gpuCanvasRef.current = offscreen;
+            gpuPipelineRef.current = new WebGLDitherPipeline(offscreen);
+          }
+          const gpu = gpuPipelineRef.current;
+          const ok = riso
+            ? gpu.renderRisograph(video, width, height, riso, preprocess)
+            : gpu.renderDither(video, width, height, { ...options, algorithm }, preprocess);
+          if (ok && gpuCanvasRef.current) {
+            ctx.save();
+            ctx.imageSmoothingEnabled = false;
+            if (mirror) {
+              ctx.translate(width, 0);
+              ctx.scale(-1, 1);
+            }
+            ctx.drawImage(gpuCanvasRef.current, 0, 0, width, height);
+            ctx.restore();
+            backend = 'webgl2';
+          }
+        } catch {
+          gpuPipelineRef.current?.dispose();
+          gpuPipelineRef.current = null;
+        }
+      }
+
+      if (backend === 'cpu') {
+        const scratch = scratchCanvasRef.current ?? document.createElement('canvas');
+        scratchCanvasRef.current = scratch;
+        const sampled = sampleVideoFrameToBuffer(video, scratch, width, height);
+        if (!sampled) return null;
+        let scene = sampled;
+        const light = motionLightRef.current;
+        if (isMotionLit) {
+          if (video.seeking) return null;
+          const at = video.currentTime;
+          // Playing or scrubbing meanwhile takes over.
+          if (leadInRef.current && Math.abs(at - leadInRef.current.expected) > 0.02) {
+            leadInRef.current = null;
+          }
+          const hasPast = light.see(sampled, at, motionLight.trail);
+          const lead = leadInRef.current;
+          // A new pixel scale on the way there loses the past, so the approach starts over.
+          if (!hasPast && video.paused && (!lead || lead.hasBegun)) {
+            const target = lead?.target ?? at;
+            const [first, ...rest] = leadIn(target, video.duration);
+            if (first !== undefined) {
+              light.reset();
+              leadInRef.current = { target, expected: first, rest, hasBegun: false };
+              video.currentTime = first;
+              return null;
+            }
+          }
+          if (lead) {
+            lead.hasBegun = true;
+            const next = lead.rest.shift();
+            if (next !== undefined) {
+              lead.expected = next;
+              video.currentTime = next;
+              return null;
+            }
+            leadInRef.current = null;
+            setTime(at);
+          }
+          if (!hasPast && !video.paused && unlitRefreshesRef.current < MAX_UNLIT_REFRESHES) {
+            unlitRefreshesRef.current++;
+            return null;
+          }
+          unlitRefreshesRef.current = 0;
+          scene = light.draw(motionLight);
+        } else {
+          light.reset();
+        }
+        const prep = preprocessBuffer(scene, { ...preprocess, pixelScale: 1 });
+        const enhanced =
+          sharpenAmount === 0 && sCurve === 0
+            ? prep
+            : applyEnhancements(prep, { sharpenAmount, sharpenRadius, sCurve });
+        const blocky = blocksEnabled ? applyColorBlocks(enhanced, blocks) : enhanced;
+        const mapped = gradientEnabled ? applyGradientMap(blocky, gradientStops) : blocky;
+        const outBuf = riso
+          ? runRisographSeparation(mapped, riso).buffer
+          : runDitherWithShape(mapped, { ...options, algorithm }, halftoneShape).buffer;
+        if (mirror) {
+          scratch.width = width;
+          scratch.height = height;
+          const sctx = scratch.getContext('2d');
+          if (!sctx) return null;
+          sctx.putImageData(
+            new ImageData(new Uint8ClampedArray(outBuf.data), width, height),
+            0,
+            0,
+          );
+          ctx.save();
+          ctx.translate(width, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(scratch, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.putImageData(
+            new ImageData(new Uint8ClampedArray(outBuf.data), width, height),
+            0,
+            0,
+          );
+        }
+      }
+
+      if (stencil?.shape && !riso) {
+        const paperHex = rgbToHex(options.palette[paperFor(algorithm)]!);
+        let cutout = cutoutRef.current;
+        if (
+          cutout?.stencil !== stencil ||
+          cutout.paperHex !== paperHex ||
+          cutout.width !== width ||
+          cutout.height !== height
+        ) {
+          const mask = buildStencilMask(stencil, width, height);
+          const canvas = mask && paperCutout(mask, paperHex);
+          cutout = { stencil, paperHex, width, height, canvas };
+          cutoutRef.current = cutout;
+        }
+        // Laid over a mirrored webcam unmirrored, so words stay readable.
+        if (cutout.canvas) ctx.drawImage(cutout.canvas, 0, 0);
+      }
+
+      if (isGlowing) {
+        const scratch = (scratchCanvasRef.current ??= document.createElement('canvas'));
+        drawGlow(displayCanvas, shownCanvas, scratch, lightestInk(options.palette), glow);
+      }
+
+      const capture = gifCaptureRef.current;
+      if (capture && !video.seeking) {
+        const now = performance.now();
+        const { loop, frames } = capture;
+        const target = loop?.times[frames.length];
+        const isDue =
+          loop && target !== undefined
+            ? video.paused && Math.abs(video.currentTime - target) * 1000 < loop.delayMs / 4
+            : now - capture.lastCaptureMs >= GIF_FRAME_MS;
+        if (isDue) {
+          capture.lastCaptureMs = now;
+          const size = gifFrameSize(width, height, Math.round(shownCanvas.width / width));
+          const gifCanvas = (gifCanvasRef.current ??= document.createElement('canvas'));
+          if (gifCanvas.width !== size.width) gifCanvas.width = size.width;
+          if (gifCanvas.height !== size.height) gifCanvas.height = size.height;
+          const gifCtx = gifCanvas.getContext('2d', { willReadFrequently: true });
+          if (!gifCtx) return null;
+          gifCtx.imageSmoothingQuality = 'high';
+          gifCtx.drawImage(shownCanvas, 0, 0, size.width, size.height);
+          const { data } = gifCtx.getImageData(0, 0, size.width, size.height);
+          frames.push({ ...size, data });
+          const total = loop ? loop.times.length : GIF_BURST_FRAMES;
+          setGifProgress({ done: frames.length, total });
+          if (frames.length >= total) {
+            gifCaptureRef.current = null;
+            setGifProgress(null);
+            resumeAfterGif(video, capture);
+            void saveGif(
+              {
+                frames,
+                delayMs: loop?.delayMs ?? GIF_FRAME_MS,
+                // Glowing frames are already enlarged.
+                scale: isGlowing ? 1 : Math.max(1, preprocess.pixelScale),
+                maxColors: isGlowing ? GLOW_GIF_COLORS : undefined,
+              },
+              `dither-${riso ? 'riso' : algorithm}.gif`,
+            );
+          }
+        }
+        const next = loop?.times[frames.length];
+        if (gifCaptureRef.current && next !== undefined) {
+          // Drawn again once the video gets there. Playing or scrubbing meanwhile is undone.
+          video.pause();
+          video.currentTime = next;
+        }
+      }
+
+      return { backend, width, height };
+    },
+    [
+      algorithm,
+      blocks,
+      blocksEnabled,
+      glow,
+      gradientEnabled,
+      gradientStops,
+      halftoneShape,
+      motionLight,
+      options,
+      paperFor,
+      preprocess,
+      riso,
+      sCurve,
+      saveGif,
+      sharpenAmount,
+      sharpenRadius,
+      stencil,
+      source?.kind,
+      webglAvailable,
+    ],
+  );
+
+  const toggleRecording = async () => {
+    if (isRecordingWebM && recorderRef.current) {
+      setIsRecordingWebM(false);
+      try {
+        const blob = await recorderRef.current.stop();
+        triggerDownload(
+          blob,
+          `dither-${riso ? 'riso' : algorithm}.webm`,
+        );
+      } catch (err) {
+        onNotice(
+          err instanceof Error ? err.message : 'WebM recording failed',
+        );
+      }
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    onNotice(null);
+    try {
+      const recorder = recorderRef.current ?? new CanvasVideoRecorder();
+      recorderRef.current = recorder;
+      recorder.start(canvas, { fps: 30, videoBitsPerSecond: 6_000_000 });
+      setIsRecordingWebM(true);
+    } catch (err) {
+      onNotice(
+        err instanceof Error ? err.message : 'Unable to start WebM recording',
+      );
+    }
+  };
+
+  const captureGif = () => {
+    if (!source) return;
+    const video = source.element;
+    const running = gifCaptureRef.current;
+    if (running) {
+      gifCaptureRef.current = null;
+      setGifProgress(null);
+      resumeAfterGif(video, running);
+      return;
+    }
+    onNotice(null);
+    const plan = source.kind === 'video-file' ? planGifLoop(video.duration) : null;
+    gifCaptureRef.current = {
+      frames: [],
+      lastCaptureMs: 0,
+      loop: plan && { ...plan, resumeAt: video.currentTime, wasPlaying: !video.paused },
+    };
+    setGifProgress({ done: 0, total: plan ? plan.times.length : GIF_BURST_FRAMES });
+    if (plan) {
+      video.pause();
+      video.currentTime = plan.times[0]!;
+    } else if (video.paused) {
+      void video.play().catch(() => {});
+    }
+  };
+
+  return {
+    source,
+    isPlaying,
+    togglePlay: () => {
+      if (!source) return;
+      if (source.element.paused) void source.element.play().catch(() => {});
+      else source.element.pause();
+    },
+    isLooping,
+    toggleLoop: () => {
+      const next = !isLooping;
+      if (source) source.element.loop = next;
+      setIsLooping(next);
+    },
+    time,
+    duration,
+    seek: (to: number) => {
+      if (!source) return;
+      source.element.currentTime = to;
+      setTime(to);
+    },
+    metrics,
+    setMetrics,
+    canvasRef,
+    renderFrame,
+    motionLight,
+    setMotionLight,
+    openFile,
+    toggleWebcam,
+    webcamAvailable,
+    close,
+    captureGif,
+    gifProgress,
+    isSavingGif,
+    toggleRecording,
+    isRecordingWebM,
+    webmAvailable,
+  };
+}
+
+export type VideoStudio = ReturnType<typeof useVideoStudio>;

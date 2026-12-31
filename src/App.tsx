@@ -1,114 +1,46 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ALGORITHMS, getAlgorithmMeta, supportsInkMixing } from './core/algorithms';
-import {
-  HALFTONE_SHAPES,
-  type HalftoneSpotShape,
-} from './core/algorithms/halftoneShapes';
-import { runDitherWithShape } from './core/algorithms/shapedDither';
+import { getAlgorithmMeta } from './core/algorithms';
 import {
   computeVoronoiStipples,
   exportStipplesToSvg,
   selectStippleInkAndPaper,
 } from './core/algorithms/stipple';
 import { exportTspToSvg, solveStippleTsp } from './core/algorithms/tspLine';
-import { applyColorBlocks, DEFAULT_BLOCKS, type BlockSettings } from './core/blocks';
-import {
-  BUILTIN_PALETTES,
-  hexToRgb,
-  MAX_INKS,
-  MIN_INKS,
-  relativeLuminance,
-  rgbToHex,
-} from './core/color';
-import { applyEnhancements, MAX_RADIUS, MIN_RADIUS } from './core/enhance';
-import {
-  exportBufferToPng,
-  exportDitherToSvg,
-  triggerDownload,
-} from './core/exporters';
-import { GLOW_SCALE, lightestInk } from './core/glow';
-import {
-  applyGradientMap,
-  DEFAULT_GRADIENT_STOPS,
-  type GradientStop,
-} from './core/gradientMap';
-import {
-  isWebGL2Supported,
-  supportsGpuAlgorithm,
-  WebGLDitherPipeline,
-} from './core/gpu';
+import { applyColorBlocks } from './core/blocks';
+import { rgbToHex } from './core/color';
+import { applyEnhancements } from './core/enhance';
+import { exportBufferToPng, exportDitherToSvg, triggerDownload } from './core/exporters';
+import { GLOW_SCALE, GLOW_GIF_COLORS } from './core/glow';
+import { applyGradientMap } from './core/gradientMap';
 import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
-import { GIF_FRAME_MS, gifFrameSize, planGifLoop, type GifLoopPlan } from './core/media/gifCapture';
-import {
-  DEFAULT_MOTION_LIGHT,
-  leadIn,
-  MotionLight,
-  type MotionLightSettings,
-} from './core/media/motionLight';
-import {
-  computeVideoTargetDimensions,
-  isWebcamSupported,
-  requestWebcamStream,
-  sampleVideoFrameToBuffer,
-  stopMediaStream,
-  type MediaSourceKind,
-  type VideoFrameMetrics,
-  type VideoFrameRenderer,
-} from './core/media/videoController';
-import {
-  exportDitherToPsd,
-  exportPaletteToAco,
-  exportRisographToPsd,
-  parseAcoPalette,
-} from './core/photoshop';
+import { exportDitherToPsd, exportRisographToPsd } from './core/photoshop';
 import type { LookSettings } from './core/looks';
-import {
-  addPalette,
-  editPalette,
-  pickDistinctColors,
-  removeCurrentPalette,
-  renameCurrentPalette,
-  selectPalette,
-  suggestInk,
-  uniqueColors,
-  type PaletteBook,
-} from './core/palettes';
-import { addPattern } from './core/patterns';
+import { addPalette } from './core/palettes';
 import { preprocessBuffer } from './core/preprocess';
-import { extractOklabPalette } from './core/quantize';
-import { DEFAULT_RISO_CONFIG, runRisographSeparation } from './core/risograph';
+import { DEFAULT_RISO_CONFIG } from './core/risograph';
 import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
 import { exportRisographPlatesToSvg } from './core/risographExport';
 import { generateSample, SAMPLES, type SampleId } from './core/samples';
 import { DEFAULT_WORDS } from './core/lettering';
 import { DEFAULT_LATTICE, resolvePaper } from './core/stencil';
 import { knockOutColor } from './core/transparency';
-import type {
-  AlgorithmId,
-  DitherOptions,
-  PixelBuffer,
-  PreprocessOptions,
-  RisoConfig,
-  RisoInkLayer,
-} from './core/types';
-import {
-  CanvasVideoRecorder,
-  isWebMRecordingSupported,
-} from './core/videoExport';
-import { encodeLoopGifAsync, type LoopGifRequest } from './core/worker/loopGif';
+import type { AlgorithmId, PixelBuffer, RisoConfig, RisoInkLayer } from './core/types';
+import { encodeLoopGifAsync } from './core/worker/loopGif';
 import { LoopCanvas, PixelCanvas, WipeCanvas } from './ui/CanvasViewport';
+import { AdjustPanel } from './ui/AdjustPanel';
 import { BlocksPanel } from './ui/BlocksPanel';
 import { ColorField } from './ui/ColorField';
+import { EnginePanel } from './ui/EnginePanel';
 import { GradientEditor } from './ui/GradientEditor';
 import { LayersPanel } from './ui/LayersPanel';
 import { LooksPanel } from './ui/LooksPanel';
+import { MotionLightPanel } from './ui/MotionLightPanel';
 import { MotionPanel } from './ui/MotionPanel';
-import { PatternEditor } from './ui/PatternEditor';
-import { RenameField } from './ui/RenameField';
-import { buildStencilMask, paperCutout, STENCIL_FONTS, type StencilSettings } from './ui/stencilMask';
+import { PalettePanel } from './ui/PalettePanel';
+import { Section } from './ui/Section';
+import { buildStencilMask, STENCIL_FONTS, type StencilSettings } from './ui/stencilMask';
 import { StencilPanel } from './ui/StencilPanel';
-import { usePaletteBook } from './ui/usePaletteBook';
-import { usePatternBook } from './ui/usePatternBook';
+import { useDitherSettings } from './ui/useDitherSettings';
 import { useLoopRender, type LoopInput } from './ui/useLoopRender';
 import {
   useFinishedPicture,
@@ -116,31 +48,11 @@ import {
   type StillInput,
   type StillRender,
 } from './ui/useStillRender';
-import { drawGlow } from './ui/drawGlow';
 import { SliderRow } from './ui/SliderRow';
+import { GIF_BURST_FRAMES, useVideoStudio } from './ui/useVideoStudio';
 import { VideoViewport } from './ui/VideoViewport';
 
 type StudioMode = 'single' | 'compare' | 'risograph';
-
-interface ActiveVideoSource {
-  kind: MediaSourceKind;
-  name: string;
-  element: HTMLVideoElement;
-  objectUrl?: string;
-  stream?: MediaStream;
-}
-
-const SERPENTINE_ALGORITHMS = new Set<AlgorithmId>([
-  'atkinson',
-  'floyd-steinberg',
-  'stucki',
-  'jarvis-judice-ninke',
-]);
-
-const LUMINANCE_ONLY_ALGORITHMS = new Set<AlgorithmId>([
-  'halftone',
-  'voronoi-stipple',
-]);
 
 const DEFAULT_STENCIL: StencilSettings = {
   shape: null,
@@ -150,29 +62,6 @@ const DEFAULT_STENCIL: StencilSettings = {
   invert: false,
   paper: null,
 };
-
-/** Length of a GIF from a source that never ends, such as a webcam */
-const GIF_BURST_FRAMES = 24;
-/** Glow makes thousands of in-between colors. More of them doubles the file for no visible gain. */
-const GLOW_GIF_COLORS = 64;
-
-/** One GIF being captured */
-interface GifCapture {
-  frames: PixelBuffer[];
-  lastCaptureMs: number;
-  /** Steps through one full turn of a video. Null takes a burst from a live source instead. */
-  loop: (GifLoopPlan & { resumeAt: number; wasPlaying: boolean }) | null;
-}
-
-/** Screen refreshes to wait after a jump during playback, instead of flashing an unlit frame */
-const MAX_UNLIT_REFRESHES = 6;
-
-/** Puts a video back to where it was before a GIF was captured from it. */
-function resumeAfterGif(video: HTMLVideoElement, { loop }: GifCapture) {
-  if (!loop) return;
-  video.currentTime = loop.resumeAt;
-  if (loop.wasPlaying) void video.play().catch(() => {});
-}
 
 function loadImageFile(file: File): Promise<PixelBuffer> {
   return new Promise((resolve, reject) => {
@@ -223,163 +112,83 @@ export function App() {
     name: string;
     buffer: PixelBuffer;
   } | null>(null);
-  const [videoSource, setVideoSource] = useState<ActiveVideoSource | null>(null);
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [isLooping, setIsLooping] = useState(true);
-  const [videoTime, setVideoTime] = useState(0);
-  const [videoDuration, setVideoDuration] = useState(0);
-  const [videoMetrics, setVideoMetrics] = useState<VideoFrameMetrics | null>(null);
   const [mediaNotice, setMediaNotice] = useState<string | null>(null);
-  const [isRecordingWebM, setIsRecordingWebM] = useState(false);
-  const [gifProgress, setGifProgress] = useState<{ done: number; total: number } | null>(null);
-  const [isSavingGif, setIsSavingGif] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
-  const [preprocess, setPreprocess] = useState<PreprocessOptions>({
-    pixelScale: 2,
-    brightness: 0,
-    contrast: 8,
-    gamma: 1.0,
-    grayscale: false,
-  });
-  const [sharpenAmount, setSharpenAmount] = useState(0);
-  const [sharpenRadius, setSharpenRadius] = useState(MIN_RADIUS);
-  const [sCurve, setSCurve] = useState(0);
-  const [blocksEnabled, setBlocksEnabled] = useState(false);
-  const [blocks, setBlocks] = useState<BlockSettings>(DEFAULT_BLOCKS);
-  const [gradientStops, setGradientStops] = useState<GradientStop[]>(DEFAULT_GRADIENT_STOPS);
-  const [gradientEnabled, setGradientEnabled] = useState(false);
-
-  const [algorithmA, setAlgorithmA] = useState<AlgorithmId>('atkinson');
   const [algorithmB, setAlgorithmB] = useState<AlgorithmId>('blue-noise');
-  const { book: paletteBook, setBook: setPaletteBook, isSaved: palettesSaved } = usePaletteBook();
-  const { id: paletteId, colors: paletteHexes } = paletteBook.current;
-  const [paletteNotice, setPaletteNotice] = useState<string | null>(null);
-  const [isRenamingPalette, setIsRenamingPalette] = useState(false);
-  const [extractCount, setExtractCount] = useState(4);
-  /** The palettes as they were before a deletion, until something else changes them */
-  const [deletedFrom, setDeletedFrom] = useState<PaletteBook | null>(null);
   /** Palette index left out of the picture, or null to keep every ink */
   const [transparentInk, setTransparentInk] = useState<number | null>(null);
   const [layers, setLayers] = useState<StudioLayer[]>(DEFAULT_LAYERS);
   const [stencil, setStencil] = useState<StencilSettings>(DEFAULT_STENCIL);
-  const [serpentine, setSerpentine] = useState(true);
-  const [useOklab, setUseOklab] = useState(true);
-  const [mixInks, setMixInks] = useState(false);
-  const [strength, setStrength] = useState(1.0);
-  const [halftoneCellSize, setHalftoneCellSize] = useState(6);
-  const [halftoneAngle, setHalftoneAngle] = useState(30);
-  const [halftoneShape, setHalftoneShape] = useState<HalftoneSpotShape>('circle');
-
-  const patterns = usePatternBook();
-  const pattern = patterns.grid;
-
   const [riso, setRiso] = useState<RisoConfig>(DEFAULT_RISO_CONFIG);
-  /** Light spilling from the lightest ink, 0 (off) to 1 */
-  const [glow, setGlow] = useState(0);
-  /** Lights up what moves in a video */
-  const [motionLight, setMotionLight] = useState<MotionLightSettings>(DEFAULT_MOTION_LIGHT);
   const [wipePercent, setWipePercent] = useState(0);
   const [showOriginal, setShowOriginal] = useState(false);
   const [zoom, setZoom] = useState<number | 'fit'>('fit');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const acoInputRef = useRef<HTMLInputElement | null>(null);
-  const videoCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const gpuCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const gpuPipelineRef = useRef<WebGLDitherPipeline | null>(null);
-  const scratchCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  /** The dithered frame before its glow is added */
-  const unlitCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  /** The stencil as last laid over a video frame, kept while its settings and size stay the same */
-  const cutoutRef = useRef<{
-    stencil: StencilSettings;
-    paperHex: string;
-    width: number;
-    height: number;
-    canvas: HTMLCanvasElement | null;
-  } | null>(null);
-  const recorderRef = useRef<CanvasVideoRecorder | null>(null);
-  const webcamRequestIdRef = useRef(0);
   const isExportingPlatesRef = useRef(false);
-  const gifCaptureRef = useRef<GifCapture | null>(null);
-  const gifCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const motionLightRef = useRef(new MotionLight());
-  const unlitRefreshesRef = useRef(0);
-  /**
-   * A paused video that jumped is being stepped up to its new position, to see what moves there.
-   * `expected` is where it was last sent, `rest` where it goes next.
-   */
-  const leadInRef = useRef<{
-    target: number;
-    expected: number;
-    rest: number[];
-    hasBegun: boolean;
-  } | null>(null);
 
-  const webcamAvailable = useMemo(() => isWebcamSupported(), []);
-  const webmAvailable = useMemo(() => isWebMRecordingSupported(), []);
-  const webglAvailable = useMemo(() => isWebGL2Supported(), []);
-
-  // Cleanup GPU pipeline & recorder on unmount
-  useEffect(() => {
-    return () => {
-      gpuPipelineRef.current?.dispose();
-      gpuPipelineRef.current = null;
-      recorderRef.current?.cancel();
-      recorderRef.current = null;
-    };
+  const forgetInks = useCallback(() => {
+    // The old index would now point at an unrelated color.
+    setTransparentInk(null);
+    setStencil((s) => (s.paper === null ? s : { ...s, paper: null }));
   }, []);
+  const settings = useDitherSettings({
+    onSwitch: forgetInks,
+    onRemove: (i) => {
+      setTransparentInk((ink) => (ink === null || ink === i ? null : ink > i ? ink - 1 : ink));
+      setStencil((s) => {
+        const { paper } = s;
+        if (paper === null || paper < i) return s;
+        return { ...s, paper: paper === i ? null : paper - 1 };
+      });
+    },
+  });
+  const {
+    preprocess,
+    sharpenAmount,
+    sharpenRadius,
+    sCurve,
+    blocksEnabled,
+    setBlocksEnabled,
+    blocks,
+    setBlocks,
+    gradientStops,
+    setGradientStops,
+    gradientEnabled,
+    setGradientEnabled,
+    algorithm: algorithmA,
+    strength,
+    halftoneShape,
+    glow,
+    setGlow,
+    palette,
+    options: ditherOptions,
+  } = settings;
+  const { hexes: paletteHexes, rgb: paletteRgb, importAco } = palette;
 
-  // Cleanup active video URL / webcam stream whenever videoSource changes or unmounts
-  useEffect(() => {
-    if (!videoSource) return;
-    const { element, objectUrl, stream } = videoSource;
-
-    const onTimeUpdate = () => {
-      // The timeline should not twitch while the video is stepped behind the scenes.
-      if (!leadInRef.current) setVideoTime(element.currentTime);
-    };
-    const onDurationChange = () => setVideoDuration(element.duration);
-    const onPlay = () => setIsPlaying(true);
-    const onPause = () => setIsPlaying(false);
-
-    element.addEventListener('timeupdate', onTimeUpdate);
-    element.addEventListener('durationchange', onDurationChange);
-    element.addEventListener('loadedmetadata', onDurationChange);
-    element.addEventListener('play', onPlay);
-    element.addEventListener('pause', onPause);
-
-    return () => {
-      element.removeEventListener('timeupdate', onTimeUpdate);
-      element.removeEventListener('durationchange', onDurationChange);
-      element.removeEventListener('loadedmetadata', onDurationChange);
-      element.removeEventListener('play', onPlay);
-      element.removeEventListener('pause', onPause);
-      element.pause();
-      element.srcObject = null;
-      element.removeAttribute('src');
-      element.load();
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-      if (stream) stopMediaStream(stream);
-    };
-  }, [videoSource]);
-
-  const stopActiveVideo = useCallback(() => {
-    webcamRequestIdRef.current++;
-    if (recorderRef.current?.isRecording) {
-      recorderRef.current.cancel();
-      setIsRecordingWebM(false);
-    }
-    gifCaptureRef.current = null;
-    motionLightRef.current.reset();
-    leadInRef.current = null;
-    setGifProgress(null);
-    setVideoSource(null);
-    setVideoMetrics(null);
-    setVideoTime(0);
-    setVideoDuration(0);
-  }, []);
+  /** Stippling has a paper of its own, the lightest ink, which its SVG exports rely on. */
+  const paperFor = useCallback(
+    (algorithm: AlgorithmId) =>
+      resolvePaper(paletteRgb, algorithm === 'voronoi-stipple' ? null : stencil.paper),
+    [paletteRgb, stencil.paper],
+  );
+  const isRiso = mode === 'risograph';
+  const leaveCompare = useCallback(() => setMode((m) => (m === 'compare' ? 'single' : m)), []);
+  const video = useVideoStudio({
+    settings,
+    riso: isRiso ? riso : null,
+    stencil,
+    paperFor,
+    onOpen: leaveCompare,
+    onNotice: setMediaNotice,
+  });
+  const {
+    source: videoSource,
+    metrics: videoMetrics,
+    openFile: openVideo,
+    close: closeVideo,
+  } = video;
 
   const sourceBuffer = useMemo(
     () => customSource?.buffer ?? generateSample(sampleId, 640, 480),
@@ -404,36 +213,11 @@ export function App() {
     [gradientEnabled, toned, gradientStops],
   );
 
-  const paletteRgb = useMemo(
-    () => paletteHexes.map(hexToRgb),
-    [paletteHexes],
-  );
-
   const isStill = videoSource === null;
-  const isRiso = mode === 'risograph';
-  const ditherOptions = useMemo<Omit<DitherOptions, 'algorithm'>>(
-    () => ({
-      palette: paletteRgb,
-      serpentine,
-      strength,
-      halftoneCellSize,
-      halftoneAngle,
-      useOklab,
-      pattern,
-      mixInks,
-    }),
-    [paletteRgb, serpentine, strength, halftoneCellSize, halftoneAngle, useOklab, pattern, mixInks],
-  );
   const { width: gridWidth, height: gridHeight } = prepared;
   const stencilMask = useMemo(
     () => (isStill ? buildStencilMask(stencil, gridWidth, gridHeight) : null),
     [isStill, stencil, gridWidth, gridHeight],
-  );
-  /** Stippling has a paper of its own, the lightest ink, which its SVG exports rely on. */
-  const paperFor = useCallback(
-    (algorithm: AlgorithmId) =>
-      resolvePaper(paletteRgb, algorithm === 'voronoi-stipple' ? null : stencil.paper),
-    [paletteRgb, stencil.paper],
   );
   const { pixelScale } = preprocess;
   const stillBase = useMemo(
@@ -493,155 +277,28 @@ export function App() {
   const loopRender = useLoopRender(loopInput);
   const [queuedExport, setQueuedExport] = useState<PreviewExport | null>(null);
 
-  /** Switches to other colors. The palette in use stays in the menu. */
-  const switchPalette = useCallback((change: (book: PaletteBook) => PaletteBook) => {
-    setPaletteBook(change);
-    setPaletteNotice(null);
-    setDeletedFrom(null);
-    // The old index would now point at an unrelated color.
-    setTransparentInk(null);
-    setStencil((s) => (s.paper === null ? s : { ...s, paper: null }));
-  }, [setPaletteBook]);
-
-  const lookSettings: LookSettings = {
-    algorithm: algorithmA,
-    strength,
-    serpentine,
-    useOklab,
-    mixInks,
-    pixelScale: preprocess.pixelScale,
-    glow,
-    inks: paletteHexes,
-    gradient: gradientEnabled
-      ? gradientStops.map(({ position, hex }) => ({ position, hex }))
-      : null,
-    pattern: algorithmA === 'pattern' ? pattern : null,
-    halftone:
-      algorithmA === 'halftone'
-        ? { cellSize: halftoneCellSize, angle: halftoneAngle, shape: halftoneShape }
-        : null,
-  };
-
   const applyLook = (look: LookSettings, name: string) => {
-    setAlgorithmA(look.algorithm);
-    setStrength(look.strength);
-    setSerpentine(look.serpentine);
-    setUseOklab(look.useOklab);
-    setMixInks(look.mixInks);
-    setPreprocess((p) => ({ ...p, pixelScale: look.pixelScale }));
-    setGlow(look.glow);
-    switchPalette((book) => addPalette(book, name, look.inks));
-    setGradientEnabled(look.gradient !== null);
-    if (look.gradient) {
-      setGradientStops(look.gradient.map((s, i) => ({ ...s, id: `look-${i + 1}` })));
-    } else if (motion === 'gradient') {
-      setMotion(null);
-    }
-    const { pattern: grid, halftone } = look;
-    if (grid) patterns.change((book) => addPattern(book, name, grid));
-    if (halftone) {
-      setHalftoneCellSize(halftone.cellSize);
-      setHalftoneAngle(halftone.angle);
-      setHalftoneShape(halftone.shape);
-    }
+    settings.applyLook(look, name);
+    if (!look.gradient && motion === 'gradient') setMotion(null);
   };
-
-  const editInks = (edit: (colors: string[]) => string[]) => {
-    setPaletteBook((book) => editPalette(book, edit));
-    setPaletteNotice(null);
-    setDeletedFrom(null);
-  };
-
-  const openVideoFile = useCallback(
-    (file: File) => {
-      stopActiveVideo();
-      setMediaNotice(null);
-      const objectUrl = URL.createObjectURL(file);
-      const video = document.createElement('video');
-      video.src = objectUrl;
-      video.loop = isLooping;
-      video.muted = true;
-      video.playsInline = true;
-      video.crossOrigin = 'anonymous';
-      setMode((prev) => (prev === 'compare' ? 'single' : prev));
-      setVideoSource({
-        kind: 'video-file',
-        name: file.name,
-        element: video,
-        objectUrl,
-      });
-      void video.play().catch(() => setIsPlaying(false));
-    },
-    [isLooping, stopActiveVideo],
-  );
-
-  const handleToggleWebcam = useCallback(async () => {
-    if (videoSource?.kind === 'webcam') {
-      stopActiveVideo();
-      setMediaNotice(null);
-      return;
-    }
-    stopActiveVideo();
-    setMediaNotice(null);
-    const reqId = ++webcamRequestIdRef.current;
-    try {
-      const stream = await requestWebcamStream();
-      if (webcamRequestIdRef.current !== reqId) {
-        stopMediaStream(stream);
-        return;
-      }
-      const video = document.createElement('video');
-      video.srcObject = stream;
-      video.muted = true;
-      video.playsInline = true;
-      setMode((prev) => (prev === 'compare' ? 'single' : prev));
-      setVideoSource({
-        kind: 'webcam',
-        name: 'Live Webcam',
-        element: video,
-        stream,
-      });
-      await video.play();
-    } catch (err) {
-      setMediaNotice(
-        err instanceof Error ? err.message : 'Unable to access webcam',
-      );
-    }
-  }, [stopActiveVideo, videoSource]);
 
   const handleFile = useCallback(
     async (file: File) => {
       setMediaNotice(null);
       if (file.type.startsWith('video/')) {
-        openVideoFile(file);
+        openVideo(file);
         return;
       }
       if (file.name.toLowerCase().endsWith('.aco')) {
-        try {
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const found = uniqueColors(parseAcoPalette(bytes).map((swatch) => swatch.hex));
-          if (found.length < MIN_INKS) {
-            setPaletteNotice(`${file.name} has fewer than ${MIN_INKS} different usable colors.`);
-            return;
-          }
-          const name = file.name.replace(/\.aco$/i, '') || 'Imported';
-          switchPalette((book) => addPalette(book, name, pickDistinctColors(found, MAX_INKS)));
-          if (found.length > MAX_INKS) {
-            setPaletteNotice(
-              `${file.name} has ${found.length} colors. Kept the ${MAX_INKS} most different ones.`,
-            );
-          }
-        } catch (err) {
-          setPaletteNotice(err instanceof Error ? err.message : 'Failed to parse .ACO swatches');
-        }
+        await importAco(file);
         return;
       }
       if (!file.type.startsWith('image/')) return;
-      stopActiveVideo();
+      closeVideo();
       const buffer = await loadImageFile(file);
       setCustomSource({ name: file.name, buffer });
     },
-    [openVideoFile, stopActiveVideo, switchPalette],
+    [closeVideo, importAco, openVideo],
   );
 
   // Support Ctrl+V pasting screenshots directly into the studio
@@ -657,294 +314,6 @@ export function App() {
     return () => window.removeEventListener('paste', onPaste);
   }, [handleFile]);
 
-  const saveGif = useCallback(async (request: LoopGifRequest, name: string) => {
-    setIsSavingGif(true);
-    try {
-      const bytes = await encodeLoopGifAsync(request);
-      triggerDownload(new Blob([bytes.buffer as ArrayBuffer], { type: 'image/gif' }), name);
-    } catch (err) {
-      setMediaNotice(err instanceof Error ? err.message : 'GIF export failed');
-    } finally {
-      setIsSavingGif(false);
-    }
-  }, []);
-
-  const renderVideoFrame = useCallback<VideoFrameRenderer>(
-    (video, shownCanvas) => {
-      const isGlowing = glow > 0 && mode !== 'risograph';
-      const displayCanvas = isGlowing
-        ? (unlitCanvasRef.current ??= document.createElement('canvas'))
-        : shownCanvas;
-      const dims = computeVideoTargetDimensions(
-        video.videoWidth,
-        video.videoHeight,
-        720,
-        preprocess.pixelScale,
-      );
-      const { width, height } = dims;
-      if (displayCanvas.width !== width) displayCanvas.width = width;
-      if (displayCanvas.height !== height) displayCanvas.height = height;
-      const ctx = displayCanvas.getContext('2d', { willReadFrequently: true });
-      if (!ctx) return null;
-
-      const mirror = videoSource?.kind === 'webcam';
-      const isMotionLit = motionLight.amount > 0;
-      const canUseGpu =
-        webglAvailable &&
-        !isMotionLit &&
-        sharpenAmount === 0 &&
-        sCurve === 0 &&
-        !gradientEnabled &&
-        !blocksEnabled &&
-        (mode === 'risograph' ||
-          (supportsGpuAlgorithm(algorithmA) &&
-            (algorithmA !== 'halftone' || halftoneShape === 'circle')));
-
-      let backend: 'webgl2' | 'cpu' = 'cpu';
-
-      if (canUseGpu) {
-        try {
-          if (!gpuPipelineRef.current) {
-            const offscreen = gpuCanvasRef.current ?? document.createElement('canvas');
-            gpuCanvasRef.current = offscreen;
-            gpuPipelineRef.current = new WebGLDitherPipeline(offscreen);
-          }
-          const gpu = gpuPipelineRef.current;
-          const ok =
-            mode === 'risograph'
-              ? gpu.renderRisograph(video, width, height, riso, preprocess)
-              : gpu.renderDither(
-                  video,
-                  width,
-                  height,
-                  {
-                    algorithm: algorithmA,
-                    palette: paletteRgb,
-                    serpentine,
-                    strength,
-                    halftoneCellSize,
-                    halftoneAngle,
-                    useOklab,
-                    mixInks,
-                  },
-                  preprocess,
-                );
-          if (ok && gpuCanvasRef.current) {
-            ctx.save();
-            ctx.imageSmoothingEnabled = false;
-            if (mirror) {
-              ctx.translate(width, 0);
-              ctx.scale(-1, 1);
-            }
-            ctx.drawImage(gpuCanvasRef.current, 0, 0, width, height);
-            ctx.restore();
-            backend = 'webgl2';
-          }
-        } catch {
-          gpuPipelineRef.current?.dispose();
-          gpuPipelineRef.current = null;
-        }
-      }
-
-      if (backend === 'cpu') {
-        const scratch = scratchCanvasRef.current ?? document.createElement('canvas');
-        scratchCanvasRef.current = scratch;
-        const sampled = sampleVideoFrameToBuffer(video, scratch, width, height);
-        if (!sampled) return null;
-        let scene = sampled;
-        const light = motionLightRef.current;
-        if (isMotionLit) {
-          if (video.seeking) return null;
-          const at = video.currentTime;
-          // Playing or scrubbing meanwhile takes over.
-          if (leadInRef.current && Math.abs(at - leadInRef.current.expected) > 0.02) {
-            leadInRef.current = null;
-          }
-          const hasPast = light.see(sampled, at, motionLight.trail);
-          const lead = leadInRef.current;
-          // A new pixel scale on the way there loses the past, so the approach starts over.
-          if (!hasPast && video.paused && (!lead || lead.hasBegun)) {
-            const target = lead?.target ?? at;
-            const [first, ...rest] = leadIn(target, video.duration);
-            if (first !== undefined) {
-              light.reset();
-              leadInRef.current = { target, expected: first, rest, hasBegun: false };
-              video.currentTime = first;
-              return null;
-            }
-          }
-          if (lead) {
-            lead.hasBegun = true;
-            const next = lead.rest.shift();
-            if (next !== undefined) {
-              lead.expected = next;
-              video.currentTime = next;
-              return null;
-            }
-            leadInRef.current = null;
-            setVideoTime(at);
-          }
-          if (!hasPast && !video.paused && unlitRefreshesRef.current < MAX_UNLIT_REFRESHES) {
-            unlitRefreshesRef.current++;
-            return null;
-          }
-          unlitRefreshesRef.current = 0;
-          scene = light.draw(motionLight);
-        } else {
-          light.reset();
-        }
-        const prep = preprocessBuffer(scene, { ...preprocess, pixelScale: 1 });
-        const enhanced =
-          sharpenAmount === 0 && sCurve === 0
-            ? prep
-            : applyEnhancements(prep, { sharpenAmount, sharpenRadius, sCurve });
-        const blocky = blocksEnabled ? applyColorBlocks(enhanced, blocks) : enhanced;
-        const mapped = gradientEnabled ? applyGradientMap(blocky, gradientStops) : blocky;
-        const outBuf =
-          mode === 'risograph'
-            ? runRisographSeparation(mapped, riso).buffer
-            : runDitherWithShape(
-                mapped,
-                {
-                  algorithm: algorithmA,
-                  palette: paletteRgb,
-                  serpentine,
-                  strength,
-                  halftoneCellSize,
-                  halftoneAngle,
-                  useOklab,
-                  pattern,
-                  mixInks,
-                },
-                halftoneShape,
-              ).buffer;
-        if (mirror) {
-          scratch.width = width;
-          scratch.height = height;
-          const sctx = scratch.getContext('2d');
-          if (!sctx) return null;
-          sctx.putImageData(
-            new ImageData(new Uint8ClampedArray(outBuf.data), width, height),
-            0,
-            0,
-          );
-          ctx.save();
-          ctx.translate(width, 0);
-          ctx.scale(-1, 1);
-          ctx.drawImage(scratch, 0, 0);
-          ctx.restore();
-        } else {
-          ctx.putImageData(
-            new ImageData(new Uint8ClampedArray(outBuf.data), width, height),
-            0,
-            0,
-          );
-        }
-      }
-
-      if (mode !== 'risograph' && stencil.shape) {
-        const paperHex = rgbToHex(paletteRgb[paperFor(algorithmA)]!);
-        let cutout = cutoutRef.current;
-        if (
-          cutout?.stencil !== stencil ||
-          cutout.paperHex !== paperHex ||
-          cutout.width !== width ||
-          cutout.height !== height
-        ) {
-          const mask = buildStencilMask(stencil, width, height);
-          const canvas = mask && paperCutout(mask, paperHex);
-          cutout = { stencil, paperHex, width, height, canvas };
-          cutoutRef.current = cutout;
-        }
-        // Laid over a mirrored webcam unmirrored, so words stay readable.
-        if (cutout.canvas) ctx.drawImage(cutout.canvas, 0, 0);
-      }
-
-      if (isGlowing) {
-        const scratch = (scratchCanvasRef.current ??= document.createElement('canvas'));
-        drawGlow(displayCanvas, shownCanvas, scratch, lightestInk(paletteRgb), glow);
-      }
-
-      const capture = gifCaptureRef.current;
-      if (capture && !video.seeking) {
-        const now = performance.now();
-        const { loop, frames } = capture;
-        const target = loop?.times[frames.length];
-        const isDue =
-          loop && target !== undefined
-            ? video.paused && Math.abs(video.currentTime - target) * 1000 < loop.delayMs / 4
-            : now - capture.lastCaptureMs >= GIF_FRAME_MS;
-        if (isDue) {
-          capture.lastCaptureMs = now;
-          const size = gifFrameSize(width, height, Math.round(shownCanvas.width / width));
-          const gifCanvas = (gifCanvasRef.current ??= document.createElement('canvas'));
-          if (gifCanvas.width !== size.width) gifCanvas.width = size.width;
-          if (gifCanvas.height !== size.height) gifCanvas.height = size.height;
-          const gifCtx = gifCanvas.getContext('2d', { willReadFrequently: true });
-          if (!gifCtx) return null;
-          gifCtx.imageSmoothingQuality = 'high';
-          gifCtx.drawImage(shownCanvas, 0, 0, size.width, size.height);
-          const { data } = gifCtx.getImageData(0, 0, size.width, size.height);
-          frames.push({ ...size, data });
-          const total = loop ? loop.times.length : GIF_BURST_FRAMES;
-          setGifProgress({ done: frames.length, total });
-          if (frames.length >= total) {
-            gifCaptureRef.current = null;
-            setGifProgress(null);
-            resumeAfterGif(video, capture);
-            void saveGif(
-              {
-                frames,
-                delayMs: loop?.delayMs ?? GIF_FRAME_MS,
-                // Glowing frames are already enlarged.
-                scale: isGlowing ? 1 : Math.max(1, preprocess.pixelScale),
-                maxColors: isGlowing ? GLOW_GIF_COLORS : undefined,
-              },
-              `dither-${mode === 'risograph' ? 'riso' : algorithmA}.gif`,
-            );
-          }
-        }
-        const next = loop?.times[frames.length];
-        if (gifCaptureRef.current && next !== undefined) {
-          // Drawn again once the video gets there. Playing or scrubbing meanwhile is undone.
-          video.pause();
-          video.currentTime = next;
-        }
-      }
-
-      return { backend, width, height };
-    },
-    [
-      algorithmA,
-      blocks,
-      blocksEnabled,
-      glow,
-      gradientEnabled,
-      gradientStops,
-      halftoneAngle,
-      halftoneCellSize,
-      halftoneShape,
-      mixInks,
-      mode,
-      motionLight,
-      paletteRgb,
-      paperFor,
-      pattern,
-      preprocess,
-      riso,
-      sCurve,
-      saveGif,
-      serpentine,
-      sharpenAmount,
-      sharpenRadius,
-      stencil,
-      strength,
-      useOklab,
-      videoSource?.kind,
-      webglAvailable,
-    ],
-  );
-
   const updateRisoLayer = (
     layerId: string,
     patch: Partial<RisoInkLayer>,
@@ -956,8 +325,8 @@ export function App() {
   };
 
   const handleExportPng = () => {
-    if (videoSource && videoCanvasRef.current) {
-      const c = videoCanvasRef.current;
+    if (videoSource && video.canvasRef.current) {
+      const c = video.canvasRef.current;
       const ctx = c.getContext('2d');
       if (!ctx || c.width === 0 || c.height === 0) return;
       const img = ctx.getImageData(0, 0, c.width, c.height);
@@ -981,36 +350,6 @@ export function App() {
       mainPicture,
       Math.max(1, Math.round(preprocess.pixelScale / enlarged)),
       `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`,
-    );
-  };
-
-  const handleAutoExtractPalette = () => {
-    const extracted = extractOklabPalette(prepared, extractCount);
-    const unique = Array.from(new Set(extracted));
-    if (unique.length === 1) {
-      const only = unique[0]!;
-      const contrast =
-        relativeLuminance(hexToRgb(only)) > 0.5 ? '#111111' : '#f4f2eb';
-      const pair = [only, contrast].sort(
-        (a, b) => relativeLuminance(hexToRgb(a)) - relativeLuminance(hexToRgb(b)),
-      );
-      switchPalette((book) => addPalette(book, 'Extracted', pair));
-    } else if (unique.length >= 2) {
-      switchPalette((book) => addPalette(book, 'Extracted', unique));
-    }
-    if (unique.length < extractCount) {
-      setPaletteNotice(
-        `This image only has ${unique.length} distinct ${unique.length === 1 ? 'color' : 'colors'}.`,
-      );
-    }
-  };
-
-  const handleExportAco = () => {
-    const bytes = exportPaletteToAco(paletteRgb, paletteHexes);
-    triggerDownload(
-      new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' }),
-      // The name comes back on import. These characters are not allowed in file names.
-      `${paletteBook.current.name.replace(/[\\/:*?"<>|]/g, '-')}.aco`,
     );
   };
 
@@ -1156,63 +495,6 @@ export function App() {
     }
   };
 
-  const handleToggleWebMRecord = async () => {
-    if (isRecordingWebM && recorderRef.current) {
-      setIsRecordingWebM(false);
-      try {
-        const blob = await recorderRef.current.stop();
-        triggerDownload(
-          blob,
-          `dither-${mode === 'risograph' ? 'riso' : algorithmA}.webm`,
-        );
-      } catch (err) {
-        setMediaNotice(
-          err instanceof Error ? err.message : 'WebM recording failed',
-        );
-      }
-      return;
-    }
-    const canvas = videoCanvasRef.current;
-    if (!canvas) return;
-    setMediaNotice(null);
-    try {
-      const recorder = recorderRef.current ?? new CanvasVideoRecorder();
-      recorderRef.current = recorder;
-      recorder.start(canvas, { fps: 30, videoBitsPerSecond: 6_000_000 });
-      setIsRecordingWebM(true);
-    } catch (err) {
-      setMediaNotice(
-        err instanceof Error ? err.message : 'Unable to start WebM recording',
-      );
-    }
-  };
-
-  const handleCaptureGif = () => {
-    if (!videoSource) return;
-    const video = videoSource.element;
-    const running = gifCaptureRef.current;
-    if (running) {
-      gifCaptureRef.current = null;
-      setGifProgress(null);
-      resumeAfterGif(video, running);
-      return;
-    }
-    setMediaNotice(null);
-    const plan = videoSource.kind === 'video-file' ? planGifLoop(video.duration) : null;
-    gifCaptureRef.current = {
-      frames: [],
-      lastCaptureMs: 0,
-      loop: plan && { ...plan, resumeAt: video.currentTime, wasPlaying: !video.paused },
-    };
-    setGifProgress({ done: 0, total: plan ? plan.times.length : GIF_BURST_FRAMES });
-    if (plan) {
-      video.pause();
-      video.currentTime = plan.times[0]!;
-    } else if (video.paused) {
-      void video.play().catch(() => {});
-    }
-  };
-
   const activeDurationMs = videoSource
     ? videoMetrics?.frameTimeMs ?? 0
     : main.shown?.durationMs ?? 0;
@@ -1275,35 +557,35 @@ export function App() {
             <>
               <button
                 type="button"
-                className={`btn ${gifProgress !== null ? 'active' : ''}`}
+                className={`btn ${video.gifProgress !== null ? 'active' : ''}`}
                 title={
-                  gifProgress
+                  video.gifProgress
                     ? 'Stop and discard this GIF'
                     : videoSource.kind === 'video-file'
                       ? 'Save one full loop of the video as an animated GIF'
                       : `Save the next ${GIF_BURST_FRAMES} frames as an animated GIF`
                 }
-                disabled={isSavingGif || isRecordingWebM}
-                onClick={handleCaptureGif}
+                disabled={video.isSavingGif || video.isRecordingWebM}
+                onClick={video.captureGif}
               >
-                {isSavingGif
+                {video.isSavingGif
                   ? 'Saving GIF'
-                  : gifProgress
-                    ? `GIF ${gifProgress.done}/${gifProgress.total}`
+                  : video.gifProgress
+                    ? `GIF ${video.gifProgress.done}/${video.gifProgress.total}`
                     : 'Capture GIF'}
               </button>
               <button
                 type="button"
-                className={`btn ${isRecordingWebM ? 'danger' : 'primary'}`}
-                disabled={!webmAvailable || gifProgress !== null}
+                className={`btn ${video.isRecordingWebM ? 'danger' : 'primary'}`}
+                disabled={!video.webmAvailable || video.gifProgress !== null}
                 title={
-                  webmAvailable
+                  video.webmAvailable
                     ? 'Record live dithered canvas to WebM video'
                     : 'WebM recording is not supported in this browser'
                 }
-                onClick={() => void handleToggleWebMRecord()}
+                onClick={() => void video.toggleRecording()}
               >
-                {isRecordingWebM ? 'Stop WebM' : 'Record WebM'}
+                {video.isRecordingWebM ? 'Stop WebM' : 'Record WebM'}
               </button>
             </>
           ) : (
@@ -1360,7 +642,7 @@ export function App() {
                 type="button"
                 className={`btn ${!videoSource && !customSource && sampleId === s.id ? 'active' : ''}`}
                 onClick={() => {
-                  stopActiveVideo();
+                  closeVideo();
                   setCustomSource(null);
                   setSampleId(s.id);
                 }}
@@ -1381,20 +663,20 @@ export function App() {
             <button
               type="button"
               className={`btn ${videoSource?.kind === 'webcam' ? 'danger' : ''}`}
-              disabled={!webcamAvailable}
+              disabled={!video.webcamAvailable}
               title={
-                webcamAvailable
+                video.webcamAvailable
                   ? 'Toggle live webcam dithering'
                   : 'Webcam is unavailable in this browser'
               }
-              onClick={() => void handleToggleWebcam()}
+              onClick={() => void video.toggleWebcam()}
             >
               {videoSource?.kind === 'webcam' ? 'Stop Cam' : 'Webcam'}
             </button>
           </div>
           {mediaNotice ? <p className="hint" style={{ color: 'var(--accent)' }}>{mediaNotice}</p> : null}
-          {mode === 'risograph' && paletteNotice ? (
-            <p className="hint" style={{ color: 'var(--accent)' }}>{paletteNotice}</p>
+          {mode === 'risograph' && palette.notice ? (
+            <p className="hint" style={{ color: 'var(--accent)' }}>{palette.notice}</p>
           ) : null}
           {renderError ? (
             <p className="hint" style={{ color: 'var(--accent)' }}>
@@ -1416,126 +698,16 @@ export function App() {
 
         {mode !== 'risograph' ? (
           <>
-            <LooksPanel settings={lookSettings} onApply={applyLook} />
+            <LooksPanel settings={settings.look} onApply={applyLook} />
 
-            <section className="section">
-              <div className="section-header">
-                <span>Algorithm</span>
-                <span>{getAlgorithmMeta(algorithmA).family}</span>
-              </div>
-
-              <div className="control-row">
-                <label className="control-label" htmlFor="algo-a">
-                  <span>{mode === 'compare' ? 'Left (A)' : 'Engine'}</span>
-                </label>
-                <select
-                  id="algo-a"
-                  value={algorithmA}
-                  onChange={(e) => setAlgorithmA(e.target.value as AlgorithmId)}
-                >
-                  {ALGORITHMS.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="hint">{getAlgorithmMeta(algorithmA).summary}</p>
-              </div>
-
-              {mode === 'compare' && !videoSource ? (
-                <div className="control-row">
-                  <label className="control-label" htmlFor="algo-b">
-                    <span>Right (B)</span>
-                  </label>
-                  <select
-                    id="algo-b"
-                    value={algorithmB}
-                    onChange={(e) =>
-                      setAlgorithmB(e.target.value as AlgorithmId)
-                    }
-                  >
-                    {ALGORITHMS.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              ) : null}
-
-              <div className="control-row">
-                <div className="control-label">
-                  <span>Dither Strength</span>
-                  <span className="control-value">{strength.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0.1}
-                  max={1.8}
-                  step={0.05}
-                  value={strength}
-                  onChange={(e) => setStrength(Number(e.target.value))}
-                />
-              </div>
-
-              {algorithmA === 'pattern' || (mode === 'compare' && algorithmB === 'pattern') ? (
-                <PatternEditor patterns={patterns} />
-              ) : null}
-
-              {(algorithmA === 'halftone' ||
-                (mode === 'compare' && algorithmB === 'halftone')) && (
-                <>
-                  <div className="control-row">
-                    <label className="control-label" htmlFor="halftone-shape">
-                      <span>Spot Shape</span>
-                    </label>
-                    <select
-                      id="halftone-shape"
-                      value={halftoneShape}
-                      onChange={(e) =>
-                        setHalftoneShape(e.target.value as HalftoneSpotShape)
-                      }
-                    >
-                      {HALFTONE_SHAPES.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="control-row">
-                    <div className="control-label">
-                      <span>Halftone Cell Size</span>
-                      <span className="control-value">{halftoneCellSize}px</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={2}
-                      max={18}
-                      step={1}
-                      value={halftoneCellSize}
-                      onChange={(e) =>
-                        setHalftoneCellSize(Number(e.target.value))
-                      }
-                    />
-                  </div>
-                  <div className="control-row">
-                    <div className="control-label">
-                      <span>Screen Angle</span>
-                      <span className="control-value">{halftoneAngle}°</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={90}
-                      step={1}
-                      value={halftoneAngle}
-                      onChange={(e) => setHalftoneAngle(Number(e.target.value))}
-                    />
-                  </div>
-                </>
-              )}
-
+            <EnginePanel
+              settings={settings}
+              second={
+                mode === 'compare' && !videoSource
+                  ? { algorithm: algorithmB, onChange: setAlgorithmB }
+                  : null
+              }
+            >
               {algorithmA === 'voronoi-stipple' && !videoSource ? (
                 <button
                   type="button"
@@ -1547,192 +719,13 @@ export function App() {
                   Export TSP Single-Line SVG
                 </button>
               ) : null}
+            </EnginePanel>
 
-              {(!LUMINANCE_ONLY_ALGORITHMS.has(algorithmA) ||
-                (mode === 'compare' &&
-                  !videoSource &&
-                  !LUMINANCE_ONLY_ALGORITHMS.has(algorithmB))) && (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={useOklab}
-                    onChange={(e) => setUseOklab(e.target.checked)}
-                  />
-                  <span>Perceptual OKLab matching</span>
-                </label>
-              )}
-
-              {(supportsInkMixing(algorithmA) ||
-                (mode === 'compare' && !videoSource && supportsInkMixing(algorithmB))) && (
-                <>
-                  <label className="checkbox-row">
-                    <input
-                      type="checkbox"
-                      checked={mixInks}
-                      onChange={(e) => setMixInks(e.target.checked)}
-                    />
-                    <span>Mix inks</span>
-                  </label>
-                  <p className="hint">
-                    Plans a blend of inks for every color, for truer hues (Knoll dithering).
-                  </p>
-                </>
-              )}
-
-              {(SERPENTINE_ALGORITHMS.has(algorithmA) ||
-                (mode === 'compare' &&
-                  !videoSource &&
-                  SERPENTINE_ALGORITHMS.has(algorithmB))) && (
-                <label className="checkbox-row">
-                  <input
-                    type="checkbox"
-                    checked={serpentine}
-                    onChange={(e) => setSerpentine(e.target.checked)}
-                  />
-                  <span>Serpentine scan (error diffusion)</span>
-                </label>
-              )}
-            </section>
-
-            <section className="section">
-              <div className="section-header">
-                <span>Palette</span>
-                <span>{paletteHexes.length} inks</span>
-              </div>
-              <div className="palette-row">
-                {isRenamingPalette ? (
-                  <RenameField
-                    name={paletteBook.current.name}
-                    label="Palette name"
-                    onDone={(name) => {
-                      setIsRenamingPalette(false);
-                      if (name === null) return;
-                      setPaletteBook((book) => renameCurrentPalette(book, name));
-                      setPaletteNotice(null);
-                      setDeletedFrom(null);
-                    }}
-                  />
-                ) : (
-                  <select
-                    value={paletteId}
-                    aria-label="Palette"
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      switchPalette((book) => selectPalette(book, id));
-                    }}
-                  >
-                    {paletteBook.custom.length > 0 ? (
-                      <optgroup label="Yours">
-                        {paletteBook.custom.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : null}
-                    <optgroup label="Presets">
-                      {BUILTIN_PALETTES.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                )}
-                {paletteBook.custom.includes(paletteBook.current) && !isRenamingPalette ? (
-                  <>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Rename palette ${paletteBook.current.name}`}
-                      title="Rename this palette"
-                      onClick={() => setIsRenamingPalette(true)}
-                    >
-                      ✎
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label={`Delete palette ${paletteBook.current.name}`}
-                      title="Delete this palette"
-                      onClick={() => {
-                        switchPalette(removeCurrentPalette);
-                        setPaletteNotice(`Deleted ${paletteBook.current.name}.`);
-                        setDeletedFrom(paletteBook);
-                      }}
-                    >
-                      ×
-                    </button>
-                  </>
-                ) : null}
-              </div>
-              {!palettesSaved ? (
-                <p className="hint">
-                  This browser is not saving your palettes. Export an .ACO to keep one.
-                </p>
-              ) : null}
-              {paletteNotice ? (
-                <p className="hint" role="status" style={{ color: 'var(--accent)' }}>
-                  {paletteNotice}
-                  {deletedFrom ? (
-                    <>
-                      {' '}
-                      <button
-                        type="button"
-                        className="link-btn"
-                        onClick={() => switchPalette(() => deletedFrom)}
-                      >
-                        Undo
-                      </button>
-                    </>
-                  ) : null}
-                </p>
-              ) : null}
-
-              <div className="ink-grid">
-                {paletteHexes.map((hex, i) => (
-                  <div className="ink-item" key={i}>
-                    <ColorField
-                      value={hex}
-                      label={`Ink ${i + 1}`}
-                      onChange={(next) =>
-                        editInks((colors) => colors.map((c, idx) => (idx === i ? next : c)))
-                      }
-                    />
-                    {paletteHexes.length > MIN_INKS ? (
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        aria-label={`Remove ink ${i + 1}`}
-                        title="Remove ink"
-                        onClick={() => {
-                          editInks((colors) => colors.filter((_, idx) => idx !== i));
-                          setTransparentInk((ink) =>
-                            ink === null || ink === i ? null : ink > i ? ink - 1 : ink,
-                          );
-                          setStencil((s) => {
-                            const { paper } = s;
-                            if (paper === null || paper < i) return s;
-                            return { ...s, paper: paper === i ? null : paper - 1 };
-                          });
-                        }}
-                      >
-                        ×
-                      </button>
-                    ) : null}
-                  </div>
-                ))}
-                {paletteHexes.length < MAX_INKS ? (
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => editInks((colors) => [...colors, suggestInk(colors)])}
-                  >
-                    + Ink
-                  </button>
-                ) : null}
-              </div>
-
+            <PalettePanel
+              palette={palette}
+              picture={videoSource ? null : prepared}
+              onImport={(file) => void handleFile(file)}
+            >
               <div className="control-row">
                 <div className="control-label">
                   <span>Transparent Ink</span>
@@ -1770,72 +763,10 @@ export function App() {
                     : 'Applies to the preview and PNG exports.'}
                 </p>
               </div>
-
-              <div className="btn-row">
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={videoSource !== null}
-                  title="Extract perceptual OKLab k-means++ palette from the current image"
-                  onClick={handleAutoExtractPalette}
-                >
-                  Auto Extract (OKLab)
-                </button>
-                <select
-                  className="extract-count"
-                  value={extractCount}
-                  disabled={videoSource !== null}
-                  aria-label="Number of colors to extract"
-                  title="Number of colors to extract"
-                  onChange={(e) => setExtractCount(Number(e.target.value))}
-                >
-                  {Array.from({ length: MAX_INKS - MIN_INKS + 1 }, (_, i) => (
-                    <option key={i} value={i + MIN_INKS}>
-                      {i + MIN_INKS}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="btn-row">
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ flex: 1 }}
-                  title="Import Adobe Photoshop .ACO color swatch palette"
-                  onClick={() => acoInputRef.current?.click()}
-                >
-                  Import .ACO
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ flex: 1 }}
-                  title="Export current palette as Adobe Photoshop .ACO swatches"
-                  onClick={handleExportAco}
-                >
-                  Export .ACO
-                </button>
-              </div>
-              <input
-                ref={acoInputRef}
-                type="file"
-                accept=".aco"
-                hidden
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) void handleFile(f);
-                  e.target.value = '';
-                }}
-              />
-            </section>
+            </PalettePanel>
           </>
         ) : (
-          <section className="section">
-            <div className="section-header">
-              <span>Risograph Plates</span>
-              <span>{riso.layers.length} inks</span>
-            </div>
-
+          <Section title="Risograph Plates" status={`${riso.layers.length} inks`}>
             <div className="riso-layer-card riso-layer-head">
               <ColorField
                 value={riso.paperHex}
@@ -1927,37 +858,25 @@ export function App() {
                 Export Plates
               </button>
             ) : null}
-          </section>
+          </Section>
         )}
 
         {mode !== 'risograph' ? (
-          <section className="section">
-            <div className="section-header">
-              <span>Stencil</span>
-              <span>{stencil.shape ?? 'Off'}</span>
-            </div>
+          <Section title="Stencil" status={stencil.shape ?? 'Off'}>
             <StencilPanel settings={stencil} onChange={setStencil} palette={paletteHexes} />
-          </section>
+          </Section>
         ) : null}
 
-        <section className="section">
-          <div className="section-header">
-            <span>Color Blocks</span>
-            <span>{blocksEnabled ? `${blocks.size}px` : 'Off'}</span>
-          </div>
+        <Section title="Color Blocks" status={blocksEnabled ? `${blocks.size}px` : 'Off'}>
           <BlocksPanel
             enabled={blocksEnabled}
             onToggle={setBlocksEnabled}
             settings={blocks}
             onChange={setBlocks}
           />
-        </section>
+        </Section>
 
-        <section className="section">
-          <div className="section-header">
-            <span>Gradient Map</span>
-            <span>{gradientStops.length} stops</span>
-          </div>
+        <Section title="Gradient Map" status={`${gradientStops.length} stops`}>
           <label className="checkbox-row">
             <input
               type="checkbox"
@@ -1977,18 +896,14 @@ export function App() {
               onUseAsPalette={
                 mode === 'risograph'
                   ? undefined
-                  : (hexes) => switchPalette((book) => addPalette(book, 'From gradient', hexes))
+                  : (hexes) => palette.switchTo((book) => addPalette(book, 'From gradient', hexes))
               }
             />
           ) : null}
-        </section>
+        </Section>
 
         {mode !== 'risograph' ? (
-          <section className="section">
-            <div className="section-header">
-              <span>Glow</span>
-              <span>{glow > 0 ? 'On' : 'Off'}</span>
-            </div>
+          <Section title="Glow" status={glow > 0 ? 'On' : 'Off'}>
             <SliderRow
               label="Light from Lightest Ink"
               display={`${Math.round(glow * 100)}%`}
@@ -2001,14 +916,10 @@ export function App() {
             {isStill && glow > 0 ? (
               <p className="hint">PNG and GIF exports include the glow. SVG and PSD do not.</p>
             ) : null}
-          </section>
+          </Section>
         ) : null}
 
-        <section className="section">
-          <div className="section-header">
-            <span>Layers</span>
-            <span>{layers.length}</span>
-          </div>
+        <Section title="Layers" status={layers.length}>
           {videoSource ? (
             <p className="hint">Layers work on still images. Your stack is kept for later.</p>
           ) : (
@@ -2024,55 +935,14 @@ export function App() {
               </p>
             </>
           )}
-        </section>
+        </Section>
 
         {videoSource ? (
-          <section className="section">
-            <div className="section-header">
-              <span>Motion Light</span>
-              <span>{motionLight.amount > 0 ? 'On' : 'Off'}</span>
-            </div>
-            <SliderRow
-              label="Light from Movement"
-              display={motionLight.amount > 0 ? `${motionLight.amount}×` : 'Off'}
-              value={motionLight.amount}
-              min={0}
-              max={20}
-              step={1}
-              onChange={(amount) => setMotionLight((m) => ({ ...m, amount }))}
-            />
-            {motionLight.amount > 0 ? (
-              <>
-                <SliderRow
-                  label="Trail"
-                  display={`${motionLight.trail.toFixed(2)}s`}
-                  value={motionLight.trail}
-                  min={0.05}
-                  max={1.5}
-                  step={0.05}
-                  onChange={(trail) => setMotionLight((m) => ({ ...m, trail }))}
-                />
-                <SliderRow
-                  label="Still Scene"
-                  display={`${Math.round(motionLight.background * 100)}%`}
-                  value={motionLight.background}
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  onChange={(background) => setMotionLight((m) => ({ ...m, background }))}
-                />
-              </>
-            ) : null}
-            <p className="hint">Lights up whatever just got brighter. Needs a steady camera.</p>
-          </section>
+          <MotionLightPanel settings={video.motionLight} onChange={video.setMotionLight} />
         ) : null}
 
         {mode === 'single' && isStill ? (
-          <section className="section">
-            <div className="section-header">
-              <span>Motion</span>
-              <span>{loopInput ? 'Loop' : 'Off'}</span>
-            </div>
+          <Section title="Motion" status={loopInput ? 'Loop' : 'Off'}>
             <MotionPanel
               motion={motion}
               onMotionChange={(next) => {
@@ -2087,147 +957,10 @@ export function App() {
               onExport={() => void handleExportLoop()}
               hasTransparentInk={transparentInk !== null}
             />
-          </section>
+          </Section>
         ) : null}
 
-        <section className="section">
-          <div className="section-header">
-            <span>Pre-Process</span>
-            <span>
-              {activeWidth}×{activeHeight}
-            </span>
-          </div>
-
-          <div className="control-row">
-            <div className="control-label">
-              <span>Pixel Scale</span>
-              <span className="control-value">{preprocess.pixelScale}×</span>
-            </div>
-            <input
-              type="range"
-              min={1}
-              max={6}
-              step={1}
-              value={preprocess.pixelScale}
-              onChange={(e) =>
-                setPreprocess((p) => ({
-                  ...p,
-                  pixelScale: Number(e.target.value),
-                }))
-              }
-            />
-          </div>
-
-          <div className="control-row">
-            <div className="control-label">
-              <span>Contrast</span>
-              <span className="control-value">{preprocess.contrast}</span>
-            </div>
-            <input
-              type="range"
-              min={-80}
-              max={100}
-              step={2}
-              value={preprocess.contrast}
-              onChange={(e) =>
-                setPreprocess((p) => ({
-                  ...p,
-                  contrast: Number(e.target.value),
-                }))
-              }
-            />
-          </div>
-
-          <div className="control-row">
-            <div className="control-label">
-              <span>Brightness</span>
-              <span className="control-value">{preprocess.brightness}</span>
-            </div>
-            <input
-              type="range"
-              min={-80}
-              max={80}
-              step={2}
-              value={preprocess.brightness}
-              onChange={(e) =>
-                setPreprocess((p) => ({
-                  ...p,
-                  brightness: Number(e.target.value),
-                }))
-              }
-            />
-          </div>
-
-          <div className="control-row">
-            <div className="control-label">
-              <span>Gamma</span>
-              <span className="control-value">{preprocess.gamma.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0.4}
-              max={2.4}
-              step={0.05}
-              value={preprocess.gamma}
-              onChange={(e) =>
-                setPreprocess((p) => ({ ...p, gamma: Number(e.target.value) }))
-              }
-            />
-          </div>
-
-          <div className="control-row">
-            <div className="control-label">
-              <span>Edge Sharpen</span>
-              <span className="control-value">{sharpenAmount.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1.5}
-              step={0.05}
-              value={sharpenAmount}
-              onChange={(e) => setSharpenAmount(Number(e.target.value))}
-            />
-          </div>
-
-          {sharpenAmount > 0 ? (
-            <SliderRow
-              label="Sharpen Size"
-              display={`${sharpenRadius}px`}
-              value={sharpenRadius}
-              min={MIN_RADIUS}
-              max={MAX_RADIUS}
-              step={1}
-              onChange={setSharpenRadius}
-            />
-          ) : null}
-
-          <div className="control-row">
-            <div className="control-label">
-              <span>S-Curve Tone</span>
-              <span className="control-value">{sCurve.toFixed(2)}</span>
-            </div>
-            <input
-              type="range"
-              min={-1}
-              max={1}
-              step={0.05}
-              value={sCurve}
-              onChange={(e) => setSCurve(Number(e.target.value))}
-            />
-          </div>
-
-          <label className="checkbox-row">
-            <input
-              type="checkbox"
-              checked={preprocess.grayscale}
-              onChange={(e) =>
-                setPreprocess((p) => ({ ...p, grayscale: e.target.checked }))
-              }
-            />
-            <span>Pre-convert to monochrome</span>
-          </label>
-        </section>
+        <AdjustPanel settings={settings} width={activeWidth} height={activeHeight} />
       </aside>
 
       <main
@@ -2304,29 +1037,16 @@ export function App() {
               videoElement={videoSource.element}
               kind={videoSource.kind}
               zoom={zoom}
-              isPlaying={isPlaying}
-              onTogglePlay={() => {
-                if (videoSource.element.paused) {
-                  void videoSource.element.play().catch(() => {});
-                } else {
-                  videoSource.element.pause();
-                }
-              }}
-              currentTime={videoTime}
-              duration={videoDuration}
-              onSeek={(t) => {
-                videoSource.element.currentTime = t;
-                setVideoTime(t);
-              }}
-              isLooping={isLooping}
-              onToggleLoop={() => {
-                const next = !isLooping;
-                videoSource.element.loop = next;
-                setIsLooping(next);
-              }}
-              renderFrame={renderVideoFrame}
-              canvasRef={videoCanvasRef}
-              onMetrics={setVideoMetrics}
+              isPlaying={video.isPlaying}
+              onTogglePlay={video.togglePlay}
+              currentTime={video.time}
+              duration={video.duration}
+              onSeek={video.seek}
+              isLooping={video.isLooping}
+              onToggleLoop={video.toggleLoop}
+              renderFrame={video.renderFrame}
+              canvasRef={video.canvasRef}
+              onMetrics={video.setMetrics}
               label={
                 mode === 'risograph'
                   ? `Risograph (${riso.layers.length} plates)`

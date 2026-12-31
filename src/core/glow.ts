@@ -3,6 +3,8 @@ import type { PixelBuffer, RGB } from './types';
 
 /** Glowing pictures are drawn this many times larger, so the light can be softer than the pixels. */
 export const GLOW_SCALE = 4;
+/** Glow makes thousands of in-between colors. More of them doubles a GIF for no visible gain. */
+export const GLOW_GIF_COLORS = 64;
 /** Longest side of a glowing still. Large pictures are enlarged less to stay within it. */
 const MAX_GLOW_SIDE = 1920;
 
