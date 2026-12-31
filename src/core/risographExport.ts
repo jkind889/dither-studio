@@ -10,6 +10,8 @@ export interface RisoSvgExportOptions {
   includeCropMarks?: boolean;
   /** Print margin size in SVG user units when marks are enabled (default: 24) */
   margin?: number;
+  /** Trimmed sheet with an unprinted border around the picture (default: the picture itself) */
+  sheet?: { width: number; height: number; border: number };
 }
 
 export interface RisoPlateSvg {
@@ -170,8 +172,10 @@ export function exportRisographPlatesToSvg(
       : 24;
   const margin = hasMarks ? Math.max(12, rawMargin) : 0;
 
-  const artW = source.width * scale;
-  const artH = source.height * scale;
+  const border = options.sheet?.border ?? 0;
+  /** The sheet after trimming, which the marks belong to */
+  const artW = options.sheet?.width ?? source.width * scale;
+  const artH = options.sheet?.height ?? source.height * scale;
   const originX = margin;
   const originY = margin;
   const svgW = artW + margin * 2;
@@ -193,7 +197,7 @@ export function exportRisographPlatesToSvg(
 
   for (let layerIdx = 0; layerIdx < config.layers.length; layerIdx++) {
     const layer = config.layers[layerIdx]!;
-    const pathData = buildLayerPathData(source, layer, originX, originY, scale);
+    const pathData = buildLayerPathData(source, layer, originX + border, originY + border, scale);
     const baseSafeId = sanitizeSvgId(layer.id);
     const safeId = usedIds.has(baseSafeId) ? `${baseSafeId}-${layerIdx + 1}` : baseSafeId;
     usedIds.add(safeId);

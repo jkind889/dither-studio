@@ -1,4 +1,5 @@
 import { hexToRgb, MAX_INKS, rgbToHex } from './color';
+import { addBorder } from './page';
 import { preprocessBuffer } from './preprocess';
 import { isRisoPixelInked, runRisographSeparation } from './risograph';
 import type { DitherResult, PixelBuffer, RGB, RisoConfig } from './types';
@@ -32,6 +33,30 @@ export interface DitherPsdOptions {
   splitInkLayers?: boolean;
   /** Pixels per inch that the document opens at (default: 72) */
   ppi?: number;
+  /** Added around the picture as a layer of its own, in pixels of the document */
+  border?: { size: number; color: RGB } | null;
+}
+
+function exportWithBorder(
+  layers: PsdLayerInput[],
+  composite: PixelBuffer,
+  { ppi, border }: Pick<DitherPsdOptions, 'ppi' | 'border'>,
+): FileBytes {
+  if (!border?.size) return exportLayeredPsd(composite.width, composite.height, layers, composite, ppi);
+  const { size, color } = border;
+  const sheet = addBorder(composite, size, color);
+  const { width, height } = sheet;
+  const paper = createInkPlate(width, height, color, () => 255);
+  return exportLayeredPsd(
+    width,
+    height,
+    [
+      { name: 'Border', buffer: paper },
+      ...layers.map((layer) => ({ ...layer, buffer: addBorder(layer.buffer, size, null) })),
+    ],
+    sheet,
+    ppi,
+  );
 }
 
 function toByte(v: number): number {
@@ -611,7 +636,7 @@ const RISO_INK_OPACITY = Math.round(0.88 * 255);
 export function exportRisographToPsd(
   source: PixelBuffer,
   config: RisoConfig,
-  ppi?: number,
+  options: Pick<DitherPsdOptions, 'ppi' | 'border'> = {},
 ): FileBytes {
   const { width, height } = source;
   const layers: PsdLayerInput[] = [
@@ -628,13 +653,7 @@ export function exportRisographToPsd(
       opacity: RISO_INK_OPACITY,
     })),
   ];
-  return exportLayeredPsd(
-    width,
-    height,
-    layers,
-    runRisographSeparation(source, config).buffer,
-    ppi,
-  );
+  return exportWithBorder(layers, runRisographSeparation(source, config).buffer, options);
 }
 
 /**
@@ -704,5 +723,5 @@ export function exportDitherToPsd(
     });
   }
 
-  return exportLayeredPsd(width, height, layers, buffer, options.ppi);
+  return exportWithBorder(layers, buffer, options);
 }

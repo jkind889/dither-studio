@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { PixelBuffer } from '../core/types';
 
 /** Size of one preview on screen, shared by all previews shown side by side */
@@ -10,6 +10,8 @@ export interface PreviewFrame {
   zoom: number | 'fit';
   /** How many previews share the stage */
   panels: number;
+  /** Around the picture, in dithered pixels. `width` and `height` include it. */
+  border: { size: number; hex: string } | null;
 }
 
 /** Keep in step with the `.preview-row` gap. */
@@ -23,6 +25,21 @@ function getFrameStyle({ width, height, zoom, panels }: PreviewFrame): CSSProper
     width: `min(${share}, (100cqh - 2px) * ${width / height})`,
     aspectRatio: `${width} / ${height}`,
   };
+}
+
+/** The sheet, with the picture inside its border */
+function Sheet({ frame, label, children }: { frame: PreviewFrame; label: string; children: ReactNode }) {
+  const { width, height, border } = frame;
+  const x = border ? `${(border.size / width) * 100}%` : 0;
+  const y = border ? `${(border.size / height) * 100}%` : 0;
+  return (
+    <div className="canvas-frame" style={{ ...getFrameStyle(frame), background: border?.hex }}>
+      <div className="canvas-art" style={{ inset: `${y} ${x}` }}>
+        {children}
+      </div>
+      <div className="canvas-badge">{label}</div>
+    </div>
+  );
 }
 
 export function paint(canvas: HTMLCanvasElement | null, buffer: PixelBuffer | null): void {
@@ -53,10 +70,9 @@ export function PixelCanvas({ buffer, frame, label, smooth }: PixelCanvasProps) 
   useEffect(() => paint(ref.current, buffer), [buffer]);
 
   return (
-    <div className="canvas-frame shows-alpha" style={getFrameStyle(frame)}>
+    <Sheet frame={frame} label={label}>
       <canvas ref={ref} role="img" aria-label={label} className={smooth ? 'smooth' : undefined} />
-      <div className="canvas-badge">{label}</div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -89,10 +105,9 @@ export function LoopCanvas({ frames, seconds, frame, label }: LoopCanvasProps) {
   }, [frames, seconds]);
 
   return (
-    <div className="canvas-frame shows-alpha" style={getFrameStyle(frame)}>
+    <Sheet frame={frame} label={label}>
       <canvas ref={ref} role="img" aria-label={label} />
-      <div className="canvas-badge">{label}</div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -114,7 +129,7 @@ export function WipeCanvas({ original, processed, wipePercent, frame, label }: W
   useEffect(() => paint(procRef.current, processed), [processed]);
 
   return (
-    <div className="canvas-frame shows-alpha" style={getFrameStyle(frame)}>
+    <Sheet frame={frame} label={label}>
       <canvas ref={procRef} role="img" aria-label={label} />
       {isWiping ? (
         <div className="wipe-overlay" style={{ width: `${wipePercent}%` }}>
@@ -124,7 +139,6 @@ export function WipeCanvas({ original, processed, wipePercent, frame, label }: W
           />
         </div>
       ) : null}
-      <div className="canvas-badge">{label}</div>
-    </div>
+    </Sheet>
   );
 }

@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { fillPage, getPage, layoutPage, sizeSvg, visibleShare } from '../src/core/page';
+import {
+  addBorder,
+  fillPage,
+  getPage,
+  insideBorder,
+  layoutPage,
+  sizeSvg,
+  snapBorder,
+  visibleShare,
+} from '../src/core/page';
+import { exportDitherToPsd } from '../src/core/photoshop';
+import { DEFAULT_RISO_CONFIG } from '../src/core/risograph';
+import { exportRisographPlatesToSvg } from '../src/core/risographExport';
 import { withPpi } from '../src/core/pngPpi';
 import type { PixelBuffer } from '../src/core/types';
 
@@ -92,5 +104,64 @@ describe('export sizes', () => {
       0, 0, 0, 9, 112, 72, 89, 115, 0, 0, 46, 35, 0, 0, 46, 35, 1, 120, 165, 63, 118,
     ]);
     expect(Array.from(out.subarray(54))).toEqual(Array.from(png.subarray(33)));
+  });
+});
+
+describe('borders', () => {
+  const tabloid = getPage('tabloid', false)!;
+
+  it('leaves whole dots inside, at every width and scale on 11 × 17 inches', () => {
+    for (const scale of [0.5, 1, 2, 3, 4, 5, 6]) {
+      const { cell } = layoutPage(tabloid, scale);
+      for (const share of [0, 0.03, 0.045, 0.1, 0.2]) {
+        const inside = insideBorder(tabloid, snapBorder(tabloid, share, cell));
+        expect([inside.width % cell, inside.height % cell]).toEqual([0, 0]);
+      }
+    }
+  });
+
+  it('surrounds a picture with color, or with nothing', () => {
+    const dot = picture(1, 1, () => 9);
+    const red = addBorder(dot, 1, { r: 200, g: 0, b: 0 });
+    expect(reds(red)).toEqual([200, 200, 200, 200, 9, 200, 200, 200, 200]);
+    const clear = addBorder(dot, 1, null);
+    expect(clear.data[3]).toBe(0);
+    expect(clear.data[4 * 4 + 3]).toBe(255);
+    expect(addBorder(dot, 0, null)).toBe(dot);
+  });
+
+  it('puts vector pictures inside it, cut at its edge', () => {
+    const svg = '<svg viewBox="0 0 9 9" width="9" height="9"><path d="M0 0"/></svg>';
+    const out = sizeSvg(svg, tabloid, { size: 150, hex: '#ffffff' });
+    expect(out).toContain('viewBox="0 0 3300 5100" width="11in" height="17in"');
+    expect(out).toContain('x="150" y="150" width="3000" height="4800" viewBox="0 0 3000 4800"');
+    expect(out.match(/<\/svg>/g)).toHaveLength(2);
+  });
+
+  it('keeps Risograph trim marks at the edge of the sheet, not of the picture', () => {
+    const { plates } = exportRisographPlatesToSvg(
+      picture(10, 10, () => 0),
+      DEFAULT_RISO_CONFIG,
+      { margin: 20, sheet: { width: 30, height: 30, border: 10 } },
+    );
+    expect(plates[0]!.svg).toContain('viewBox="0 0 70 70"');
+    const starts = [...plates[0]!.svg.matchAll(/M([\d.]+) ([\d.]+)h/g)].map((m) => Number(m[1]));
+    expect(Math.min(...starts)).toBeGreaterThanOrEqual(30);
+  });
+
+  it('adds a layer of its own to Photoshop files', () => {
+    const buffer = picture(2, 2, () => 0);
+    const result = {
+      buffer,
+      indices: new Uint8Array(4),
+      palette: [{ r: 0, g: 0, b: 0 }],
+      durationMs: 0,
+    };
+    const psd = exportDitherToPsd(result, undefined, {
+      border: { size: 3, color: { r: 255, g: 255, b: 255 } },
+    });
+    const view = new DataView(psd.buffer);
+    expect([view.getUint32(14), view.getUint32(18)]).toEqual([8, 8]);
+    expect(new TextDecoder('latin1').decode(psd)).toContain('Border');
   });
 });

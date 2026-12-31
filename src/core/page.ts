@@ -1,4 +1,4 @@
-import type { PixelBuffer } from './types';
+import type { PixelBuffer, RGB } from './types';
 
 /** How large an exported picture is */
 export interface PageSize {
@@ -58,6 +58,41 @@ export function layoutPage({ width, height }: PageSize, pixelScale: number): Pag
     }
   }
   return { cell, columns: Math.ceil(width / cell), rows: Math.ceil(height / cell) };
+}
+
+/** Widest border, as a share of the page's short side */
+export const MAX_BORDER = 0.2;
+
+/** A border of whole dots, in exported pixels, so that the picture inside is not cut mid-dot */
+export function snapBorder({ width, height }: PageSize, share: number, cell: number): number {
+  return Math.round((Math.min(width, height) * share) / cell) * cell;
+}
+
+/** What the border leaves for the picture */
+export function insideBorder({ width, height, ppi }: PageSize, border: number): PageSize {
+  return { width: width - 2 * border, height: height - 2 * border, ppi };
+}
+
+/** The picture with `size` pixels added on every side, see-through without a color */
+export function addBorder(picture: PixelBuffer, size: number, color: RGB | null): PixelBuffer {
+  if (size === 0) return picture;
+  const width = picture.width + 2 * size;
+  const height = picture.height + 2 * size;
+  const data = new Uint8ClampedArray(width * height * 4);
+  if (color) {
+    for (let p = 0; p < data.length; p += 4) {
+      data[p] = color.r;
+      data[p + 1] = color.g;
+      data[p + 2] = color.b;
+      data[p + 3] = 255;
+    }
+  }
+  const stride = picture.width * 4;
+  for (let y = 0; y < picture.height; y++) {
+    const row = picture.data.subarray(y * stride, (y + 1) * stride);
+    data.set(row, ((y + size) * width + size) * 4);
+  }
+  return { width, height, data };
 }
 
 /** Share of the picture, 0..1 on each side, that stays when it fills the page */
@@ -172,11 +207,29 @@ export function fillPage(
   return { width: columns, height: rows, data };
 }
 
+export interface Border {
+  /** In exported pixels */
+  size: number;
+  hex: string;
+}
+
 /** Gives a vector picture the size of the page. Dots that stick out are cut off. */
-export function sizeSvg(svg: string, { width, height, ppi }: PageSize): string {
+export function sizeSvg(svg: string, page: PageSize, border?: Border | null): string {
+  const { width, height, ppi } = page;
   const length = (px: number) => (ppi ? `${Number((px / ppi).toFixed(4))}in` : String(px));
-  return svg.replace(
-    /viewBox="[^"]*" width="[^"]*" height="[^"]*"/,
-    `viewBox="0 0 ${width} ${height}" width="${length(width)}" height="${length(height)}"`,
+  const sheet = `viewBox="0 0 ${width} ${height}" width="${length(width)}" height="${length(height)}"`;
+  const measures = /viewBox="[^"]*" width="[^"]*" height="[^"]*"/;
+  if (!border?.size) return svg.replace(measures, sheet);
+  const inside = insideBorder(page, border.size);
+  const picture = svg.replace(
+    measures,
+    `x="${border.size}" y="${border.size}" width="${inside.width}" height="${inside.height}" ` +
+      `viewBox="0 0 ${inside.width} ${inside.height}"`,
   );
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" ${sheet}>`,
+    `<rect width="${width}" height="${height}" fill="${border.hex}"/>`,
+    picture,
+    '</svg>',
+  ].join('\n');
 }

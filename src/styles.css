@@ -843,11 +843,12 @@ select:disabled {
   line-height: 0;
 }
 
-.canvas-frame.shows-alpha {
+.canvas-art {
+  position: absolute;
   background: var(--checker);
 }
 
-.canvas-frame.shows-alpha > canvas {
+.canvas-art > canvas {
   width: 100%;
   height: 100%;
 }

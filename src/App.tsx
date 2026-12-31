@@ -7,15 +7,15 @@ import {
 } from './core/algorithms/stipple';
 import { exportTspToSvg, solveStippleTsp } from './core/algorithms/tspLine';
 import { applyColorBlocks } from './core/blocks';
-import { rgbToHex } from './core/color';
+import { hexToRgb, rgbToHex } from './core/color';
 import { applyEnhancements } from './core/enhance';
 import { exportDitherToSvg, triggerDownload } from './core/exporters';
 import { GLOW_GIF_COLORS, lightestInk, stillGlowScale } from './core/glow';
 import { applyGradientMap } from './core/gradientMap';
 import { DEFAULT_LAYERS, type StudioLayer } from './core/layers';
 import { exportDitherToPsd, exportRisographToPsd } from './core/photoshop';
-import type { LookSettings } from './core/looks';
-import { sizeSvg } from './core/page';
+import { inksByLightness, type LookSettings } from './core/looks';
+import { addBorder, sizeSvg, type Border } from './core/page';
 import { preprocessBuffer } from './core/preprocess';
 import { DEFAULT_RISO_CONFIG } from './core/risograph';
 import { LOOP_FRAME_COUNT, supportsMotion, type LoopMotion } from './core/loop';
@@ -143,6 +143,14 @@ export function App() {
   const { pixelScale } = preprocess;
   const page = usePage(customSource?.full ?? sample, customSource?.small ?? sample, pixelScale);
   const { fitted, remainingScale, original: uncut, cell } = page;
+  const border = useMemo<Border | null>(() => {
+    if (page.border === 0) return null;
+    const byLightness = inksByLightness({ inks: paletteHexes });
+    const ink = page.borderColor === 'darkest' ? byLightness[0] : byLightness.at(-1);
+    // Bare paper, which is what a Risograph leaves around its ink
+    const hex = isRiso ? riso.paperHex : page.borderColor === 'white' ? '#ffffff' : ink!;
+    return { size: page.border, hex };
+  }, [page.border, page.borderColor, paletteHexes, isRiso, riso.paperHex]);
 
   const enhanced = useMemo(() => {
     const base = preprocessBuffer(fitted, { ...preprocess, pixelScale: remainingScale });
@@ -299,26 +307,28 @@ export function App() {
     }
     const size = page.size ?? { width: canvas.width, height: canvas.height, ppi: null };
     try {
-      await savePng(canvas, size, `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`);
+      await savePng(canvas, size, border, `dither-${mode === 'risograph' ? 'riso' : algorithmA}.png`);
     } catch (err) {
       setMediaNotice(err instanceof Error ? err.message : 'PNG export failed');
     }
   };
 
   /** Vector pictures at the size of the page */
-  const fitPage = (svg: string) => (page.size ? sizeSvg(svg, page.size) : svg);
+  const fitPage = (svg: string) => (page.size ? sizeSvg(svg, page.size, border) : svg);
 
   /** Risograph sheets are larger than the page by a margin with marks for trimming. */
   const exportPlates = () => {
     const ppi = page.size?.ppi;
     const margin = ppi ? ppi / 4 : 24;
+    const trimmed = page.size ?? { width: prepared.width * cell, height: prepared.height * cell };
     const { combinedSvg, plates } = exportRisographPlatesToSvg(prepared, riso, {
       scale: cell,
       margin,
+      sheet: { ...trimmed, border: page.border },
     });
     const sheet = {
-      width: prepared.width * cell + 2 * margin,
-      height: prepared.height * cell + 2 * margin,
+      width: trimmed.width + 2 * margin,
+      height: trimmed.height + 2 * margin,
       ppi: ppi ?? null,
     };
     return {
@@ -329,9 +339,12 @@ export function App() {
 
   const handleExportPsd = () => {
     // One pixel per dot, which Photoshop still shows at the size of the page
-    const psdPpi = page.size?.ppi ? page.size.ppi / cell : undefined;
+    const sheet = {
+      ppi: page.size?.ppi ? page.size.ppi / cell : undefined,
+      border: border && { size: Math.round(border.size / cell), color: hexToRgb(border.hex) },
+    };
     if (mode === 'risograph') {
-      const bytes = exportRisographToPsd(prepared, riso, psdPpi);
+      const bytes = exportRisographToPsd(prepared, riso, sheet);
       triggerDownload(
         new Blob([bytes.buffer as ArrayBuffer], { type: 'image/vnd.adobe.photoshop' }),
         'dither-risograph-layers.psd',
@@ -340,7 +353,7 @@ export function App() {
     }
     const result = main.shown?.dither;
     if (!result) return;
-    const bytes = exportDitherToPsd(result, toned, { splitInkLayers: true, ppi: psdPpi });
+    const bytes = exportDitherToPsd(result, toned, { splitInkLayers: true, ...sheet });
     triggerDownload(
       new Blob([bytes.buffer as ArrayBuffer], { type: 'image/vnd.adobe.photoshop' }),
       `dither-${algorithmA}.psd`,
@@ -429,7 +442,15 @@ export function App() {
     setIsSavingLoop(true);
     try {
       const bytes = await encodeLoopGifAsync({
-        frames: loop.frames,
+        frames: border
+          ? loop.frames.map((f) =>
+              addBorder(
+                f,
+                Math.round((border.size / cell) * (f.width / prepared.width)),
+                hexToRgb(border.hex),
+              ),
+            )
+          : loop.frames,
         delayMs: (loopSeconds * 1000) / LOOP_FRAME_COUNT,
         // Glowing frames are already enlarged.
         scale: glow > 0 ? 1 : Math.max(1, Math.floor(pixelScale)),
@@ -473,10 +494,12 @@ export function App() {
   const original = main.shown?.input.original ?? uncut;
   const renderError = main.error ?? second.error;
 
+  const borderDots = page.border / cell;
   /** Every preview on screen shares one frame size, so pictures line up for comparison. */
   const frame = {
-    width: main.shown?.buffer.width ?? prepared.width,
-    height: main.shown?.buffer.height ?? prepared.height,
+    width: (main.shown?.buffer.width ?? prepared.width) + 2 * borderDots,
+    height: (main.shown?.buffer.height ?? prepared.height) + 2 * borderDots,
+    border: border && { size: borderDots, hex: border.hex },
     zoom,
     panels: (mode === 'compare' ? 2 : 1) + (showOriginal ? 1 : 0),
   };
@@ -603,7 +626,7 @@ export function App() {
           />
         </section>
 
-        <PagePanel page={page} />
+        <PagePanel page={page} hasBorderColor={!isRiso} />
 
         {mode !== 'risograph' ? (
           <>

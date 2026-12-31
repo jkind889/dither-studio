@@ -1,10 +1,22 @@
-import { PAGES, type PageId } from '../core/page';
+import { MAX_BORDER, PAGES, type PageId } from '../core/page';
 import { Section } from './Section';
 import { SliderRow } from './SliderRow';
-import type { PageStudio } from './usePage';
+import { BORDER_COLORS, type BorderColor, type PageStudio } from './usePage';
 
-export function PagePanel({ page }: { page: PageStudio }) {
-  const { size, cropped, position } = page;
+const COLOR_NAMES: Record<BorderColor, string> = {
+  white: 'White paper',
+  lightest: 'Lightest ink',
+  darkest: 'Darkest ink',
+};
+
+interface PagePanelProps {
+  page: PageStudio;
+  /** Risograph borders are bare paper, so they have no color to pick */
+  hasBorderColor: boolean;
+}
+
+export function PagePanel({ page, hasBorderColor }: PagePanelProps) {
+  const { size, cropped, position, border } = page;
   const place = (start: string, end: string) =>
     position === 0.5 ? 'Center' : `${Math.round(Math.abs(position - 0.5) * 200)}% ${position < 0.5 ? start : end}`;
   return (
@@ -34,6 +46,34 @@ export function PagePanel({ page }: { page: PageStudio }) {
             </button>
           ))}
         </div>
+      ) : null}
+      {size && page.id !== 'picture' ? (
+        <>
+          <SliderRow
+            label="Border"
+            display={
+              border === 0 ? 'None' : size.ppi ? `${(border / size.ppi).toFixed(2)} in` : `${border} px`
+            }
+            value={page.borderShare}
+            min={0}
+            max={MAX_BORDER}
+            step={0.005}
+            onChange={page.setBorderShare}
+          />
+          {border > 0 && hasBorderColor ? (
+            <select
+              aria-label="Border color"
+              value={page.borderColor}
+              onChange={(e) => page.setBorderColor(e.target.value as BorderColor)}
+            >
+              {BORDER_COLORS.map((c) => (
+                <option key={c} value={c}>
+                  {COLOR_NAMES[c]}
+                </option>
+              ))}
+            </select>
+          ) : null}
+        </>
       ) : null}
       {cropped ? (
         <SliderRow
